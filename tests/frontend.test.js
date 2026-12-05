@@ -7,7 +7,7 @@ import { webcrypto } from 'node:crypto';
 test('interface sends commands and reuses request ID after connection failure', async () => {
   const elements = new Map();
   const el = key => {
-    if (!elements.has(key)) elements.set(key, { textContent: '', innerHTML: '', style: {}, focus() {}, showModal() { this.open = true; }, close() { this.open = false; }, querySelector() { return { disabled: false }; } });
+    if (!elements.has(key)) elements.set(key, { textContent: '', innerHTML: '', style: {}, focus() {}, setAttribute() {}, showModal() { this.open = true; }, close() { this.open = false; }, querySelector() { return { disabled: false }; } });
     return elements.get(key);
   };
   const calls = [];
@@ -64,6 +64,10 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.match(el('#receipt-details').innerHTML,/&lt;Cliente&gt;/);
   assert.match(el('#receipt-details').innerHTML,/16,00/);
   vm.runInContext("pointOfSale()",context);
+  el('#pos-search').value='00123';
+  el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
+  assert.match(el('#pos-cart').innerHTML,/Nenhum item adicionado/);
+  assert.match(el('#pos-search-status').textContent,/sem correspondência exata/);
   el('#pos-search').value='001234';
   el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
   el('#pos-search').value='001234';

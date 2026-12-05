@@ -315,41 +315,68 @@ function suspendedSalesModal(draft){
 function pointOfSale(){
   const shift = (db.cashShifts || []).find(row=>!row.closed_at);
   const draft = checkoutDraft ??= {items:[],party:'',customerId:'',payment:'Pix',tender:'',suspendedId:'',pending:null};
-  content.innerHTML = '<div class="pos-toolbar">' + heading('Vendas','', '<div class="actions"><button class="secondary" id="pos-customers">Clientes</button><button class="secondary" id="pos-receivables">Em aberto</button></div>') + `
-    <div class="actions pos-shift">
-      <button class="secondary" id="pos-shift" type="button">${shift?'Fechar caixa':'Abrir caixa'}</button>
-      ${shift?`<span>Saldo esperado <strong id="pos-expected">${money(db.cashExpected)}</strong></span>`:''}
-      <button class="secondary" id="pos-suspended" type="button">Pré-vendas</button>
-    </div>
-    </div>
-    <div class="pos-grid">
-      <div class="card pos-products">
-        <div class="pos-panel-title"><h2>Produtos</h2><button class="secondary small" type="button" id="pos-new-product">Cadastrar produto</button></div>
-        <label for="pos-search">Código de barras ou nome</label>
-        <input id="pos-search" type="search" autocomplete="off" aria-keyshortcuts="Escape" placeholder="Escaneie ou digite para buscar">
-        <p id="pos-search-status" role="status"></p>
-        <div id="pos-results" class="table-wrap"></div>
+const brandName = document.querySelector('#company-brand-name').textContent || 'Distribuidora';
+  const brandLogo = document.querySelector('#company-brand-logo').src || 'assets/logo.svg';
+  content.innerHTML = `<form id="pos-checkout" class="pos-terminal" aria-label="Vendas">
+    <div class="pos-workspace">
+      <div class="pos-brand">
+        <img id="pos-brand-logo" src="${esc(brandLogo)}" alt="" width="240" height="240">
+        <strong id="pos-brand-name">${esc(brandName)}</strong>
       </div>
-      <form id="pos-checkout" class="card pos-checkout">
-        <div class="pos-panel-title"><h2>Itens da venda</h2><span id="pos-count" aria-live="polite">0 itens</span></div>
-        <div id="pos-cart" class="table-wrap"></div>
-        <div class="form-summary"><span>Total a pagar</span><strong id="pos-total" aria-live="polite">${money(0)}</strong></div>
-        <div class="pos-payment-fields">
+      <div class="pos-items">
+        <div class="pos-panel-title"><h1>Vendas</h1><span id="pos-count" aria-live="polite">0 itens</span></div>
+        <div id="pos-cart" class="table-wrap" tabindex="0" aria-label="Itens da venda"></div>
+      </div>
+    </div>
+    <div class="pos-console">
+      <div class="pos-lookup" id="pos-lookup">
+        <label for="pos-search">Código de barras ou nome</label>
+        <div class="pos-lookup-controls">
+          <input id="pos-search" type="search" autocomplete="off" aria-keyshortcuts="F2" placeholder="Escaneie ou digite para buscar">
+          <button class="secondary" id="pos-browse" type="button" aria-expanded="false" aria-controls="pos-catalog-panel">Buscar produtos</button>
+        </div>
+        <div class="pos-catalog-panel" id="pos-catalog-panel" hidden>
+          <p id="pos-search-status" role="status"></p>
+          <div id="pos-results" class="table-wrap" tabindex="0" aria-label="Resultados da busca de produtos"></div>
+        </div>
+      </div>
+      <div class="pos-payment-fields">
         <label>Vincular cliente<select name="customerId"><option value="">Digitar nome</option>${(db.customers || []).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}${c.phone?' · '+esc(c.phone):''}</option>`).join('')}</select></label>
         ${field('Nome do cliente','party',draft.party,'text','required maxlength="150" autocomplete="off"')}
         <label>Pagamento<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>A receber</option></select></label>
+      </div>
+      <div class="pos-totals">
+        <div class="pos-total"><span>Total a pagar</span><strong id="pos-total" aria-live="polite">${money(0)}</strong></div>
+        <div id="pos-tender" hidden>
+          ${field('Valor recebido (R$)','tender',draft.tender,'number','min="0" step="0.01" inputmode="decimal"')}
+          <div><span>Troco</span><strong id="pos-change" aria-live="polite"></strong></div>
         </div>
-        <p id="pos-feedback" role="alert"></p>
-        <div id="pos-tender" hidden>${field('Valor recebido (R$)','tender',draft.tender,'number','min="0" step="0.01"')}
-          <strong id="pos-change" aria-live="polite"></strong>
+      </div>
+      <p id="pos-feedback" role="alert"></p>
+      <div class="pos-action-bar">
+        <div class="pos-tools actions" role="group" aria-label="Funções do caixa">
+          <button class="secondary" id="pos-shift" type="button">${shift?'Fechar caixa':'Abrir caixa'}</button>
+          <button class="secondary" id="pos-new-product" type="button">Cadastrar produto</button>
+          <button class="secondary" id="pos-customers" type="button">Clientes</button>
+          <button class="secondary" id="pos-receivables" type="button">Em aberto</button>
+          <button class="secondary" id="pos-suspended" type="button">Pré-vendas</button>
+          ${shift?`<span class="pos-balance">Saldo esperado <strong id="pos-expected">${money(db.cashExpected)}</strong></span>`:''}
         </div>
-        <div class="actions pos-final"><button id="pos-suspend" class="secondary" type="button">Suspender</button><button id="pos-finish" type="submit" aria-keyshortcuts="F9" title="Atalho F9">Finalizar venda e gerar comprovante</button></div>
-      </form>
-    </div>`;
+        <div class="pos-final actions">
+          <button id="pos-suspend" class="secondary" type="button">Suspender</button>
+          <button id="pos-finish" type="submit" aria-keyshortcuts="F9" title="Atalho F9">Finalizar venda e gerar comprovante</button>
+        </div>
+      </div>
+    </div>
+  </form>`;
+
   const find = selector=>document.querySelector(selector);
   const search = find('#pos-search');
   const form = find('#pos-checkout');
   const results = find('#pos-results');
+  const lookup = find('#pos-lookup');
+  const catalogPanel = find('#pos-catalog-panel');
+  const browse = find('#pos-browse');
   const cart = find('#pos-cart');
   const feedback = find('#pos-feedback');
   const items = draft.items;
@@ -364,6 +391,7 @@ function pointOfSale(){
   const activeProducts = ()=>db.products.filter(product=>product.active);
 
   form.oninput = event=>{
+    if(event.target.matches?.('[data-quantity]')) event.target.setCustomValidity('');
     if(event.target.name==='tender'){draft.tender=event.target.value;updateTotal();}
     if(event.target.name==='party') draft.party = event.target.value;
     if(event.target.name==='payment'){
@@ -389,13 +417,36 @@ function pointOfSale(){
       render();toast('Pré-venda suspensa. Estoque disponível.');
     }
   };
-  function checkoutShortcut(event){
-    if(event.key==='F9'){event.preventDefault();form.requestSubmit();return true;}
-    if(event.key==='F4' && items.length && !draft.pending){event.preventDefault();const quantity=cart.querySelector('[data-quantity]');quantity?.focus();quantity?.select();return true;}
-    if(event.key==='Escape'){event.preventDefault();search.focus();return true;}
-    return false;
+  form.onkeydown = event=>{
+    if(event.isComposing || event.defaultPrevented) return;
+    if(event.key==='F2' || event.key==='Escape'){
+      event.preventDefault();
+      setLookupOpen(false);
+      search.focus();
+      search.select?.();
+    } else if(event.key==='F4' && items.length && !draft.pending){
+      event.preventDefault();
+      const quantities = cart.querySelectorAll('[data-quantity]');
+      quantities[quantities.length-1]?.focus();
+    } else if(event.key==='F9'){
+      event.preventDefault();
+      if(event.target.matches('[data-quantity]') && !commitCartQuantity(event.target)) return;
+      form.requestSubmit();
+    }
+  };
+
+  function setLookupOpen(open){
+    catalogPanel.hidden = !open;
+    browse.setAttribute('aria-expanded', String(open));
   }
-  form.onkeydown=checkoutShortcut;
+  browse.onclick = ()=>{
+    if(!catalogPanel.hidden){setLookupOpen(false);return;}
+    paintResults();
+    setLookupOpen(true);
+  };
+  lookup.onfocusout = event=>{
+    if(event.relatedTarget && !lookup.contains(event.relatedTarget)) setLookupOpen(false);
+  };
 
   function matches(){
     const term = normalized((search.value || '').trim());
@@ -415,9 +466,10 @@ function pointOfSale(){
       </tr>`).join('')}</tbody></table>`:'';
   }
   function paintCart(){
-    cart.innerHTML = items.length?`<table><thead><tr><th>Item</th><th>Qtd.</th><th>Subtotal</th><th>Remover</th></tr></thead>
-      <tbody>${items.map((item,index)=>`<tr><td><strong>${esc(item.name)}</strong><small>${esc(item.label)} · ${money(item.price)}</small></td>
-        <td><input type="number" min="1" step="1" required value="${item.quantity}" data-quantity="${index}" title="F4 para editar a quantidade do primeiro item" aria-label="Quantidade de ${esc(item.name)} em ${esc(item.label)}"></td>
+    cart.innerHTML = items.length?`<table><thead><tr><th scope="col">Produto</th><th scope="col">Qtd.</th><th scope="col">Preço unit.</th><th scope="col">Subtotal</th><th scope="col">Ação</th></tr></thead>
+      <tbody>${items.map((item,index)=>`<tr><td><strong>${esc(item.name)}</strong><small>${esc(item.label)}</small></td>
+        <td><input type="number" min="1" step="1" required value="${item.quantity}" data-quantity="${index}" title="F4 para editar a quantidade do último item" aria-label="Quantidade de ${esc(item.name)} em ${esc(item.label)}"></td>
+        <td class="pos-unit-price">${money(item.price)}</td>
         <td data-line-total>${money(item.quantity*item.price)}</td>
         <td><button type="button" class="secondary small" data-remove="${index}" aria-label="Remover ${esc(item.name)} em ${esc(item.label)}">×</button></td></tr>`).join('')}</tbody></table>`:'<p>Nenhum item adicionado.</p>';
     updateTotal();
@@ -426,9 +478,10 @@ function pointOfSale(){
     const cents = items.reduce((sum,item)=>sum+item.quantity*Math.round(item.price*100),0);
     find('#pos-total').textContent = money(cents/100);
     const cashPayment=draft.payment==='Dinheiro';
-    find('#pos-tender').hidden=!cashPayment;
+    find('#pos-tender').hidden = !cashPayment;
+    if(form.elements) form.elements.tender.disabled = !cashPayment || busy || Boolean(draft.pending);
     const change=Math.round(Number(draft.tender)*100)-cents;
-    find('#pos-change').textContent=cashPayment && draft.tender!=='' && change>=0?'Troco '+money(change/100):'';
+    find('#pos-change').textContent=cashPayment && draft.tender!=='' && change>=0?money(change/100):'—';
     find('#pos-suspend').disabled=!items.length || Boolean(draft.pending || draft.suspendedId);
     find('#pos-count').textContent = items.reduce((sum,item)=>sum+item.quantity,0)+' itens';
     find('#pos-finish').disabled = !items.length;
@@ -448,6 +501,7 @@ function pointOfSale(){
   }
   function addProduct(product,mode){
     if(!product || busy || draft.pending) return;
+    feedback.textContent = '';
     let item = items.find(line=>line.id===product.id && line.mode===mode);
     const existing = Boolean(item);
     const price = Number(mode==='pack'?product.pack_price:product.price);
@@ -458,14 +512,17 @@ function pointOfSale(){
     if(setQuantity(item,item.quantity+1)){
       if(!existing) items.push(item);
       paintCart();
+      cart.scrollTop = cart.scrollHeight;
       search.value = '';
-      paintResults();
+      setLookupOpen(false);
     } else search.select?.();
     search.focus();
   }
-  search.oninput = paintResults;
+  search.oninput = ()=>{
+    paintResults();
+    setLookupOpen(Boolean(search.value.trim()));
+  };
   search.onkeydown = event=>{
-    if(checkoutShortcut(event)) return;
     if(event.key!=='Enter' || event.isComposing) return;
     event.preventDefault();
     const term = normalized(search.value.trim());
@@ -473,21 +530,31 @@ function pointOfSale(){
     const found = matches();
     const code = found.filter(product=>normalized(product.code)===term);
     if(code.length===1) addProduct(code[0],'unit');
-    else if(found.length===1) addProduct(found[0],'unit');
-    else find('#pos-search-status').textContent = found.length?'Selecione o produto na tabela.':'Nenhum produto encontrado.';
+    else if(found.length===1 && !/^[0-9]+$/.test(term)) addProduct(found[0],'unit');
+    else {
+      paintResults();
+      setLookupOpen(true);
+      find('#pos-search-status').textContent = /^[0-9]+$/.test(term) && !code.length
+        ? 'Código sem correspondência exata. Confira a leitura ou selecione um produto.'
+        : found.length?'Selecione o produto na tabela.':'Nenhum produto encontrado.';
+      search.select?.();
+    }
   };
   results.onclick = event=>{
     const button = event.target.closest('[data-product]');
     if(button) addProduct(activeProducts().find(p=>p.id===button.dataset.product),button.dataset.mode);
   };
-  cart.onchange = event=>{
-    const input = event.target;
+  function commitCartQuantity(input){
     const item = items[input.dataset.quantity];
-    if(!item || busy || draft.pending) return;
-    if(!setQuantity(item,input.valueAsNumber)) input.value = item.quantity;
+    if(!item || busy || draft.pending) return true;
+    const valid = setQuantity(item,input.valueAsNumber);
+    input.setCustomValidity(valid?'':feedback.textContent);
+    if(!valid) return false;
     input.closest('tr').querySelector('[data-line-total]').textContent = money(item.quantity*item.price);
     updateTotal();
-  };
+    return true;
+  }
+  cart.onchange = event=>commitCartQuantity(event.target);
   cart.onclick = event=>{
     const button = event.target.closest('[data-remove]');
     if(!button || busy || draft.pending) return;
@@ -499,6 +566,12 @@ function pointOfSale(){
   form.onsubmit = async event=>{
     event.preventDefault();
     if(busy || !items.length) return;
+    if(!draft.pending){
+      for(const input of cart.querySelectorAll('[data-quantity]')){
+        if(!commitCartQuantity(input)){input.reportValidity();return;}
+      }
+    }
+    setLookupOpen(false);
     const party = draft.pending?.payload.party ?? form.elements.party.value.trim();
     if(!party){feedback.textContent='Informe o nome do cliente.';form.elements.party.focus();return;}
     const payment = form.elements.payment.value;
@@ -554,7 +627,8 @@ function pointOfSale(){
     toast(payment==='A receber'?'Nota em aberto registrada.':'Venda registrada.');
   };
   function setCheckoutEditing(enabled){
-    for(const control of form.querySelectorAll('input,select,[data-remove]')) control.disabled = !enabled;
+    for(const control of form.querySelectorAll('.pos-payment-fields input, select, #pos-cart input, [data-remove]')) control.disabled = !enabled;
+    form.elements.tender.disabled = !enabled || draft.payment!=='Dinheiro';
   }
   paintResults();
   paintCart();

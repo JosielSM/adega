@@ -12,8 +12,14 @@
     document.querySelector('#account-email').textContent = data?.email || 'Carregando conta…';
     document.querySelector('#account-name').textContent = data?.companyName || 'Minha distribuidora';
     document.querySelector('#profile-initial').textContent = (data?.companyName || data?.email || 'A').slice(0,1).toUpperCase();
-    document.querySelector('#company-brand-name').textContent = data?.companyName || 'Distribuidora';
-    document.querySelector('#company-brand-logo').src = data?.logo || 'assets/logo.svg';
+    const name = data?.companyName || 'Distribuidora';
+    const logo = data?.logo || 'assets/logo.svg';
+    document.querySelector('#company-brand-name').textContent = name;
+    document.querySelector('#company-brand-logo').src = logo;
+    const checkoutBrand = document.querySelector('#pos-brand-name');
+    const checkoutLogo = document.querySelector('#pos-brand-logo');
+    if(checkoutBrand) checkoutBrand.textContent = name;
+    if(checkoutLogo) checkoutLogo.src = logo;
   }
   async function load() {
     if (loading || document.body.classList.contains('auth-mode')) return;
