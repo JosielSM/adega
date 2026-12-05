@@ -1,27 +1,42 @@
-import { mkdir, copyFile } from 'node:fs/promises';
-await mkdir('dist', { recursive: true });
-// Only these public files are deployed. SQL, secrets and source stay private.
-for (const file of ['index.html', 'styles.css', 'auth.css', 'app.js', 'auth.js', 'visual.js']) {
-  await copyFile(file, `dist/${file}`);
+import { copyFile, lstat, mkdir, readdir } from 'node:fs/promises';
+import { posix } from 'node:path';
+
+const publicFiles = [
+  '_headers',
+  'index.html', 'styles.css', 'auth.css', 'app.js', 'auth.js', 'visual.js',
+  'manifest.webmanifest', 'sw.js', 'offline.html', 'pwa.js', 'navigation.js',
+  'profile.js', 'sync.js', 'catalog.html', 'catalog.css', 'catalog.js',
+  'catalog-settings.js', 'cart.js', 'no-zoom.js', 'controls.js', 'controls.css',
+  'product-form.js', 'money-inputs.js', 'product-images.js',
+  'assets/adega-bar.png', 'assets/logo.svg',
+  ...[192,512].map(size => `assets/icon-${size}.png`),
+  ...[180,192,512].map(size => `assets/icon-prestigio-${size}.png`),
+];
+
+const allowed = new Set(publicFiles);
+const publicDirectories = new Set(publicFiles.map(file => posix.dirname(file)));
+
+async function verifyOutput(path = '') {
+  const directory = path ? `dist/${path}` : 'dist';
+  if (!(await lstat(directory)).isDirectory()) {
+    throw new Error(`Saída de build inválida em ${directory}.`);
+  }
+  for (const entry of await readdir(directory, {withFileTypes:true})) {
+    const relative = posix.join(path,entry.name);
+    if (entry.isDirectory() && publicDirectories.has(relative)) {
+      await verifyOutput(relative);
+    } else if (!entry.isFile() || !allowed.has(relative)) {
+      throw new Error(`Arquivo ou diretório fora da lista pública em dist/${relative}. Retire-o antes de publicar.`);
+    }
+  }
 }
-await mkdir('dist/assets', { recursive: true });
-await copyFile('assets/adega-bar.png', 'dist/assets/adega-bar.png');
 
-await copyFile('assets/logo.svg', 'dist/assets/logo.svg');
-
-for (const file of ['manifest.webmanifest', 'sw.js', 'offline.html', 'pwa.js']) await copyFile(file, 'dist/' + file);
-for (const size of [192,512]) await copyFile('assets/icon-' + size + '.png', 'dist/assets/icon-' + size + '.png');
-for (const size of [180,192,512]) await copyFile('assets/icon-prestigio-' + size + '.png', 'dist/assets/icon-prestigio-' + size + '.png');
-await copyFile('navigation.js', 'dist/navigation.js');
-await copyFile('profile.js', 'dist/profile.js');
-await copyFile('sync.js', 'dist/sync.js');
-for (const file of ['catalog.html','catalog.css','catalog.js','catalog-settings.js']) await copyFile(file, 'dist/' + file);
-await copyFile('cart.js', 'dist/cart.js');
-await copyFile('no-zoom.js', 'dist/no-zoom.js');
-for (const file of ['controls.js','controls.css']) await copyFile(file, 'dist/' + file);
-
-await copyFile('product-form.js', 'dist/product-form.js');
-
-await copyFile('money-inputs.js', 'dist/money-inputs.js');
-
-await copyFile('product-images.js', 'dist/product-images.js');
+await mkdir('dist',{recursive:true});
+await verifyOutput();
+for (const directory of publicDirectories) {
+  if (directory !== '.') await mkdir(`dist/${directory}`,{recursive:true});
+}
+for (const file of publicFiles) {
+  await copyFile(file,`dist/${file}`);
+}
+await verifyOutput();

@@ -7,8 +7,7 @@
   }
   // Never replace a form or filters while the user is interacting with them.
   const editing = () => document.querySelector('dialog[open],details[open]') ||
-    document.activeElement?.matches('input,select,textarea') ||
-    document.querySelector('#transaction-form,#pos-checkout');
+    document.activeElement?.matches('input,select,textarea');
   async function sync() {
     if (navigator.onLine === false) {status.textContent='Offline — dados podem estar desatualizados.';connectionState('offline');return;}
     if (!authenticated || busy || inFlight || document.hidden) return;
@@ -21,7 +20,10 @@
         db = next;
         needsRender = true;
       }
-      if (needsRender && !editing()) {
+      const form = document.querySelector('#transaction-form,#pos-checkout');
+      if (needsRender && form?.adegaRefresh && !document.querySelector('dialog[open]')) {
+        needsRender = !form.adegaRefresh();
+      } else if (needsRender && !editing()) {
           const filters = [...document.querySelectorAll('.toolbar input,.toolbar select')].map(input => ({id:input.id,value:input.value}));
           render();
           for (const filter of filters) {

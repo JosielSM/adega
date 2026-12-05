@@ -7,7 +7,7 @@ import { webcrypto } from 'node:crypto';
 test('interface sends commands and reuses request ID after connection failure', async () => {
   const elements = new Map();
   const el = key => {
-    if (!elements.has(key)) elements.set(key, { textContent: '', innerHTML: '', style: {}, focus() {}, setAttribute() {}, showModal() { this.open = true; }, close() { this.open = false; }, querySelector() { return { disabled: false }; } });
+    if (!elements.has(key)) elements.set(key, { textContent: '', innerHTML: '', style: {}, focus() {}, contains() { return false; }, setAttribute() {}, showModal() { this.open = true; }, close() { this.open = false; }, querySelector() { return { disabled: false, focus() {} }; }, querySelectorAll() { return []; } });
     return elements.get(key);
   };
   const calls = [];
@@ -50,9 +50,17 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.equal(el('#unit-price').value,40,'a repeating unit cost must not produce an invalid fractional cent package price');
   assert.match(el('#transaction-stock').textContent,/18 unidades/);
   assert.match(el('#transaction-total').textContent,/120,00/);
+  el('#transaction-search').value='00123';
+  el('#transaction-search').onkeydown({key:'Enter',preventDefault(){}});
+  assert.notEqual(el('#transaction-entry').open,true);
+  assert.match(el('#transaction-search-status').textContent,/sem correspondência exata/);
   el('#transaction-search').value='001234';
   el('#transaction-search').oninput();
   assert.match(el('#transaction-results').innerHTML, /<th scope="col">Código<\/th>/);
+  vm.runInContext('db.products[0].stock=30',context);
+  assert.equal(el('#transaction-form').adegaRefresh(),true);
+  assert.equal(el('#transaction-search').value,'001234');
+  assert.match(el('#transaction-results').innerHTML,/5 Caixa/);
   let prevented = false;
   el('#transaction-search').onkeydown({key:'Enter',preventDefault(){prevented=true;}});
   assert.equal(prevented,true);
@@ -74,12 +82,39 @@ test('interface sends commands and reuses request ID after connection failure', 
   el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
   assert.match(el('#pos-cart').innerHTML,/value="2"/);
   assert.match(el('#pos-total').textContent,/16,00/);
+  vm.runInContext("db.products[0].stock=2;db.products[0].price=10;checkoutDraft.suspendedId='saved-sale'",context);
+  el('#pos-search').value='001234';el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
+  assert.equal(vm.runInContext('checkoutDraft.items[0].price',context),8,'failed scan must not change the price without updating the screen');
+  vm.runInContext("db.cashShifts=[{closed_at:null}];db.cashExpected=100",context);
+  assert.equal(el('#pos-checkout').adegaRefresh(),true);
+  assert.match(el('#pos-expected').textContent,/100,00/);
+  assert.match(el('#pos-total').textContent,/16,00/);
+  await el('#pos-checkout').onsubmit({preventDefault(){}});
+  assert.match(el('#pos-total').textContent,/20,00/);
+  assert.match(el('#pos-feedback').textContent,/preços foram atualizados/);
+  assert.equal(calls.length,3);
+  el('#pos-cart').onclick({target:{closest:()=>({dataset:{remove:'0'}})}});
+  assert.equal(vm.runInContext('checkoutDraft.suspendedId',context),'','a new sale must not consume the now-empty resumed pre-sale');
   vm.runInContext(`db.movements=[
     {saleId:'sale-1',name:'Bebida',party:'Ana',quantity:2,price:8,date:new Date()},
     {saleId:'sale-1',name:'Água',party:'Ana',quantity:1,price:3,date:new Date()}
-  ];showReceipt(db.movements[0]);`,context);
+  ];db.payments=[{sale_id:'sale-1',method:'Dinheiro',amount:5,received_at:new Date()},{sale_id:'sale-1',method:'Pix',amount:14,received_at:new Date()}];showReceipt(db.movements[0]);`,context);
   assert.match(el('#receipt-details').innerHTML,/Água/);
   assert.match(el('#receipt-details').innerHTML,/19,00/);
+  assert.match(el('#receipt-details').innerHTML,/Pagamento: Dinheiro \+ Pix/);
   assert.equal(vm.runInContext('groupedMovements(db.movements).length',context),1);
+  vm.runInContext("db.suspended=[{id:'bad-shape',payload:{}},{id:'bad-line',payload:{items:[null]},created_at:new Date()}];suspendedSalesModal({items:[]})",context);
+  assert.doesNotMatch(el('#modal-fields').innerHTML,/bad-shape/);
+  el('#modal-form').elements={ticket:{value:'bad-line'}};
+  el('#modal-form').onsubmit({preventDefault(){}});
+  assert.match(el('#form-error').textContent,/indisponível/);
+  for(const value of ['=1','  +1','\tTexto','\uFEFF＠nome','\n-2']){
+    const output=vm.runInContext('csvCell('+JSON.stringify(value)+')',context);
+    assert.ok(output.startsWith("\"'"), 'text that can be interpreted by spreadsheets is prefixed');
+  }
+  assert.equal(vm.runInContext('csvCell(\"Produto \\"A\\"\")',context),'"Produto ""A"""');
+  const csv=vm.runInContext("movementCsv([{id:'linha',saleId:'venda-1',type:'sale',payment:'A receber',name:'Água',quantity:2,price:3,date:new Date()}])",context);
+  assert.match(csv,/"Referência"/);
+  assert.match(csv,/"venda-1".*"Em aberto"/);
   assert.doesNotMatch(vm.runInContext("stockBreakdown({stock:24,pack_size:12,pack_name:'<img src=x>'})",context),/<img/);
 });

@@ -19,3 +19,28 @@ test('automatic sync skips hidden tabs and rejects a response started before a w
   const fresh=tick(); finish({products:[{id:'new'}]}); await fresh;
   assert.equal(context.db.products[0].id,'new'); assert.equal(renders,1);
 });
+
+test('state updates refresh an active sales or restock screen in place after dialogs close',async()=>{
+  let tick, refreshes=0;
+  const status={};
+  let dialogOpen=true;
+  const form={adegaRefresh:()=>{refreshes++;return true;}};
+  const context=vm.createContext({authenticated:true,busy:false,dataRevision:0,db:{products:[]},Date,JSON,CustomEvent:class {},
+    navigator:{onLine:true},document:{hidden:false,activeElement:{matches:()=>true},querySelector:selector=>{
+      if(selector==='#sync-status') return status;
+      if(selector==='#transaction-form,#pos-checkout') return form;
+      if(selector.startsWith('dialog[open]') && dialogOpen) return {};
+      return null;
+    },addEventListener(){}},window:{addEventListener(){},dispatchEvent(){}},setInterval:callback=>{tick=callback;},
+    render:()=>assert.fail('a draft screen must not be replaced'),api:async()=>({products:[{id:'current'}]})
+  });
+  vm.runInContext(await readFile(new URL('../sync.js',import.meta.url),'utf8'),context);
+  await tick();
+  assert.equal(context.db.products[0].id,'current');
+  assert.equal(refreshes,0);
+  dialogOpen=false;
+  await tick();
+  assert.equal(refreshes,1,'the missed refresh is applied even when the next payload is unchanged');
+  await tick();
+  assert.equal(refreshes,1);
+});

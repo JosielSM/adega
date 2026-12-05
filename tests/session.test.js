@@ -43,16 +43,31 @@ test('refresh happens before token expiry without exposing expired tokens to dat
  });
  assert.equal((await worker.fetch(req('state',`adega_session=${old}; adega_refresh=old-refresh`),env)).status,200);
 });
-test('database token rejection refreshes and retries all profile reads under the new token',async t=>{
+test('auth user token rejection refreshes before any profile reads',async t=>{
  let renewals=0;
  t.mock.method(globalThis,'fetch',async(url,options)=>{
   if(url.includes('grant_type=refresh_token')){renewals++;return Response.json(pair);}
-  if(options.headers.Authorization==='Bearer old-token')return Response.json({code:'PGRST301'},{status:401});
+  if(options.headers.Authorization==='Bearer old-token'){
+   assert.match(url,/\/auth\/v1\/user$/);
+   return Response.json({code:'bad_jwt'},{status:401});
+  }
   assert.equal(options.headers.Authorization,'Bearer '+pair.access_token);
   return Response.json(url.endsWith('/user')?{email:'owner@example.com'}:{companyName:'Minha empresa',logo:''});
  });
  const response=await worker.fetch(req('profile','adega_session=old-token; adega_refresh=old-refresh'),env);
  assert.equal(response.status,200);assert.equal(renewals,1);assert.equal((await response.json()).email,'owner@example.com');
+});
+test('database token rejection still refreshes and retries a private request',async t=>{
+ let renewals=0;
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  if(url.includes('grant_type=refresh_token')){renewals++;return Response.json(pair);}
+  assert.match(url,/\/adega_state$/);
+  if(options.headers.Authorization==='Bearer old-token')return Response.json({code:'PGRST301'},{status:401});
+  assert.equal(options.headers.Authorization,'Bearer '+pair.access_token);
+  return Response.json({products:[],movements:[]});
+ });
+ const response=await worker.fetch(req('state','adega_session=old-token; adega_refresh=old-refresh'),env);
+ assert.equal(response.status,200);assert.equal(renewals,1);
 });
 test('transient failures never expire cookies or report a logout; invalid refresh is rejected',async t=>{
  for(const upstream of [503,429,400]){

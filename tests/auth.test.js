@@ -26,6 +26,39 @@ test('recover requires recovery cookie; regular session cannot change password t
   const response=await worker.fetch(post('auth/password',{password:'Abcdefg1!'},{cookie:'adega_session=regular-token'}),env);
   assert.equal(response.status,400);
 });
+test('reports a saved password even if automatic sign-in fails',async t=>{
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    calls.push(url);
+    if(url.endsWith('/auth/v1/user')){
+      assert.equal(options.method,'PUT');
+      assert.equal(options.headers.Authorization,'Bearer recovery-token');
+      assert.deepEqual(JSON.parse(options.body),{password:'Abcdefg1!'});
+      return Response.json({id:'account-a'});
+    }
+    assert.match(url,/grant_type=refresh_token/);
+    return Response.json({code:'unavailable'},{status:503});
+  });
+  const cookies='adega_recovery=recovery-token; adega_recovery_refresh=recovery-refresh; adega_session=previous-user; adega_refresh=previous-refresh';
+  const response=await worker.fetch(post('auth/password',{password:'Abcdefg1!'},{cookie:cookies}),env);
+  assert.equal(response.status,200);
+  assert.equal(calls.length,2);
+  assert.deepEqual(await response.json(),{authenticated:false,message:'Senha atualizada. Entre com a nova senha.'});
+  for(const name of ['adega_session','adega_refresh','adega_recovery','adega_recovery_refresh']){
+    assert.ok(response.headers.getSetCookie().some(value=>value.startsWith(name+'=;')&&value.includes('Max-Age=0')));
+  }
+});
+test('successful renewal after password reset switches to the regular session',async t=>{
+  t.mock.method(globalThis,'fetch',async url=>Response.json(url.includes('grant_type=refresh_token')
+    ? {access_token:'new-access',refresh_token:'new-refresh',expires_in:3600}
+    : {id:'account-a'}));
+  const response=await worker.fetch(post('auth/password',{password:'Abcdefg1!'},{cookie:'adega_recovery=proof; adega_recovery_refresh=refresh'}),env);
+  assert.deepEqual(await response.json(),{authenticated:true});
+  const cookies=response.headers.getSetCookie();
+  assert.ok(cookies.some(value=>value.startsWith('adega_session=new-access;')));
+  assert.ok(cookies.some(value=>value.startsWith('adega_refresh=new-refresh;')));
+  assert.ok(cookies.some(value=>value.startsWith('adega_recovery=;')&&value.includes('Max-Age=0')));
+});
 test('email recovery places token in separate HttpOnly cookie, not application session',async t=>{
   t.mock.method(globalThis,'fetch',async()=>Response.json({access_token:'recovery-token',expires_in:3600}));
   const response=await worker.fetch(new Request('https://adega.example/api/auth/confirm?token_hash=test-hash&type=recovery'),env);

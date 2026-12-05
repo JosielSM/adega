@@ -58,12 +58,21 @@ export async function authRoute(request, env, { supabase, body, json, cookie, se
     const data=await body(request);
     await supabase(env,'/auth/v1/user',recovery,{password:password(data)},'PUT');
     const refresh=getCookie('adega_recovery_refresh');
-    const auth=refresh?await supabase(env,'/auth/v1/token?grant_type=refresh_token',null,{refresh_token:refresh}):{access_token:recovery,expires_in:600};
-    const headers=sessionHeaders(request,auth);
+    let auth;
+    if(refresh){
+      try{
+        auth=await supabase(env,'/auth/v1/token?grant_type=refresh_token',null,{refresh_token:refresh});
+      }catch{
+        // The password write succeeded even if automatic sign-in is unavailable.
+      }
+    }
+    const authenticated=Boolean(auth?.access_token);
+    const headers=authenticated?sessionHeaders(request,auth):headersWithCookies(
+      cookie(request,'',0),cookie(request,'',0).replace('adega_session=','adega_refresh=')
+    );
     headers.append('Set-Cookie',flowCookie('adega_recovery','',0));
     headers.append('Set-Cookie',flowCookie('adega_recovery_refresh','',0));
-    headers.set('Content-Type','application/json');
-    return new Response(JSON.stringify({authenticated:true}),{status:200,headers});
+    return Response.json(authenticated?{authenticated:true}:{authenticated:false,message:'Senha atualizada. Entre com a nova senha.'},{headers});
   }
   if(path==='/api/auth/google' && request.method==='POST'){
     const settings=await supabase(env,'/auth/v1/settings',null,undefined,'GET');

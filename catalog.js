@@ -6,7 +6,7 @@ const search=document.querySelector('#catalog-search'),category=document.querySe
 const dialog=document.querySelector('#cart-dialog'),feedback=document.querySelector('#cart-feedback');
 const money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n);
 const cashInput=document.querySelector('#cash-tender'),cashExact=document.querySelector('#cash-exact'),paymentInput=document.querySelector('#delivery-payment');
-let cashCents=null;
+let cashCents=null,checkingOrder=false,cartSession=0;
 function updateCash(){
  const cash=paymentInput.value==='Dinheiro',exact=cashExact.checked;
  document.querySelector('#cash-fields').hidden=!cash;
@@ -48,7 +48,7 @@ function renderCart(){
  for(const id of ['open-cart','header-cart'])document.getElementById(id).setAttribute('aria-label','Abrir carrinho, '+count+' itens, '+money(total/100));
  document.querySelector('#cart-dock').hidden=!available;
  document.querySelector('#review-order').disabled=!count||!available;
- document.querySelector('#checkout').disabled=!count||!available||!/^55\d{10,11}$/.test(whatsapp);
+ document.querySelector('#checkout').disabled=checkingOrder||!count||!available||!/^55\d{10,11}$/.test(whatsapp);
  if(available&&!whatsapp)feedback.textContent='Esta distribuidora ainda não configurou o WhatsApp para pedidos.';
  updateCash();
 }
@@ -80,7 +80,7 @@ async function load(){
  }catch(error){available=false;document.querySelector('.brand-scene').hidden=true;products=[];document.querySelector('#catalog-products').replaceChildren();document.querySelector('#catalog-filters').hidden=true;document.querySelector('#category-shortcuts').hidden=true;document.querySelector('#catalog-note').hidden=true;status.textContent=error.message;feedback.textContent='Não foi possível confirmar o catálogo. Reconecte e tente novamente.';retry.hidden=false;renderCart();return {ok:false};}
 }
 const quantityDialog=document.querySelector('#quantity-dialog'),quantityInput=document.querySelector('#add-quantity'),quantityError=document.querySelector('#quantity-error'),quantityButton=document.querySelector('#confirm-quantity');
-let selectedProductId=null,checkingQuantity=false;
+let selectedProductId=null,checkingQuantity=false,quantitySession=0;
 function selectedProduct(){return products.find(p=>p.id===selectedProductId);}
 function quantityLimit(product){return Math.max(0,cartCapacity(cart,product)-(cart.get(product.id)?.quantity||0));}
 function updateQuantity(){
@@ -92,6 +92,7 @@ function updateQuantity(){
  quantityError.textContent=quantityInput.value&&!valid?'Informe uma quantidade inteira entre 1 e '+limit+'.':'';
 }
 function chooseQuantity(product){
+ quantitySession++;
  selectedProductId=product.id;quantityInput.value='';quantityError.textContent='';document.querySelector('#quantity-product').textContent=product.name;document.querySelector('#quantity-price').textContent=money(product.price)+(product.units>1?' por embalagem':' por unidade');
  updateQuantity();quantityDialog.showModal();quantityInput.focus();
 }
@@ -101,41 +102,50 @@ document.querySelector('#close-quantity').onclick=()=>quantityDialog.close();
 document.querySelector('#quantity-form').onsubmit=async event=>{
  event.preventDefault();if(checkingQuantity)return;
  const before=selectedProduct(),quantity=Number(quantityInput.value);if(!before||!quantityInput.value||!Number.isSafeInteger(quantity)||quantity<1||quantity>quantityLimit(before)){updateQuantity();return;}
+ const session=quantitySession;
  checkingQuantity=true;quantityInput.disabled=true;quantityButton.textContent='Conferindo…';updateQuantity();
  try{
-  const result=await load(),current=selectedProduct();
+  const result=await load();
+  if(!quantityDialog.open || session!==quantitySession)return;
+  const current=selectedProduct();
   if(!result.ok||!current){quantityError.textContent='Não foi possível confirmar este produto. Reconecte e tente novamente.';return;}
   if(current.price!==before.price||result.changed){document.querySelector('#quantity-price').textContent=money(current.price)+(current.units>1?' por embalagem':' por unidade');quantityError.textContent='O catálogo mudou. Confira o preço e a quantidade antes de adicionar.';return;}
   if(quantity>quantityLimit(current)){quantityError.textContent='O estoque mudou. Há '+quantityLimit(current)+' disponíveis para adicionar.';return;}
   if(change(current,quantity)){quantityDialog.close();status.textContent=quantity+' × '+current.name+' adicionado ao carrinho.';}
- }finally{checkingQuantity=false;quantityInput.disabled=false;quantityButton.textContent='Adicionar ao carrinho';const message=quantityError.textContent;updateQuantity();if(message)quantityError.textContent=message;}
+ }finally{checkingQuantity=false;quantityInput.disabled=false;quantityButton.textContent='Adicionar ao carrinho';const message=quantityError.textContent;updateQuantity();if(message&&session===quantitySession)quantityError.textContent=message;}
 };
 search.oninput=render;category.onchange=render;retry.onclick=load;
 for(const id of ['open-cart','header-cart','review-order'])document.getElementById(id).onclick=()=>{renderCart();dialog.showModal();};
+dialog.addEventListener('close',()=>{cartSession++;});
 document.querySelector('#close-cart').onclick=()=>dialog.close();
 document.querySelector('#checkout').onclick=async event=>{
+ if(checkingOrder) return;
  const addressFields=['delivery-neighborhood','delivery-street','delivery-number'].map(id=>document.getElementById(id));
  for(const input of addressFields){input.setCustomValidity(input.value.trim()?'':'Preencha este campo do endereço.');if(!input.reportValidity()){feedback.textContent='Preencha bairro, rua e número antes de continuar.';input.focus();return;}}
- const address=`Bairro: ${addressFields[0].value.trim()}\nRua: ${addressFields[1].value.trim()}\nNúmero: ${addressFields[2].value.trim()}`;
+ const addressText=()=>`Bairro: ${addressFields[0].value.trim()}\nRua: ${addressFields[1].value.trim()}\nNúmero: ${addressFields[2].value.trim()}`;
+ const address=addressText();
  const payment=document.querySelector('#delivery-payment');
  if(!['Pix','Dinheiro','Cartão de débito','Cartão de crédito'].includes(payment.value)){feedback.textContent='Escolha a forma de pagamento antes de continuar.';payment.reportValidity();return;}
  const cashTender=payment.value==='Dinheiro'?(cashExact.checked?null:cashCents===null?undefined:cashCents/100):undefined;
  const selectedPayment=payment.value;
  const cashTotal=[...cart.values()].reduce((sum,item)=>sum+Math.round(item.price*100)*item.quantity,0);
  if(payment.value==='Dinheiro'&&!cashExact.checked&&(cashCents===null||cashCents<cashTotal)){updateCash();feedback.textContent='Informe um valor para troco igual ou maior que o total, ou escolha pagar o valor exato.';cashInput.setAttribute('aria-invalid','true');cashInput.focus();return;}
- const button=event.currentTarget;button.disabled=true;button.textContent='Conferindo pedido…';feedback.textContent='';
+ const orderSession=cartSession;
+ const selectedItems=[...cart.values()].map(({id,quantity})=>({id,quantity}));
+ const button=event.currentTarget;checkingOrder=true;button.disabled=true;button.textContent='Conferindo pedido…';feedback.textContent='';
  try{const result=await load();if(!result.ok||result.changed||!cart.size||!/^55\d{10,11}$/.test(whatsapp))return;
- button.disabled=true;
- const response=await fetch('/api/catalog/checkout',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(20000),body:JSON.stringify({slug:new URLSearchParams(location.search).get('loja'),items:[...cart.values()].map(item=>({id:item.id,quantity:item.quantity}))})});
+ if(!dialog.open || cartSession!==orderSession)return;
+ const response=await fetch('/api/catalog/checkout',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(20000),body:JSON.stringify({slug:new URLSearchParams(location.search).get('loja'),items:selectedItems})});
  const checked=await response.json();
  if(!response.ok){await load();feedback.textContent=checked.error||'Estoque insuficiente. Confira o carrinho.';return;}
- if(!dialog.open)return;
+ if(!dialog.open || cartSession!==orderSession)return;
  if(checked.items.length!==cart.size||checked.items.some(item=>cart.get(item.id)?.price!==item.price||cart.get(item.id)?.quantity!==item.quantity)){await load();feedback.textContent='O pedido mudou. Confira os valores e quantidades e tente novamente.';return;}
  const currentCash=payment.value==='Dinheiro'?(cashExact.checked?null:cashCents===null?undefined:cashCents/100):undefined;
  if(payment.value!==selectedPayment||currentCash!==cashTender){feedback.textContent='A forma de pagamento ou o valor para troco mudou. Confira e finalize novamente.';return;}
+ if(addressText()!==address){feedback.textContent='O endereço foi alterado. Confira e finalize novamente.';return;}
  const text=orderMessage(checked.items,address,selectedPayment,cashTender);
  location.assign('https://wa.me/'+checked.whatsapp+'?text='+encodeURIComponent(text));
- }catch{feedback.textContent='Não foi possível confirmar o estoque. Reconecte e tente novamente.';}finally{button.textContent='Finalizar pelo WhatsApp';renderCart();}
+ }catch{feedback.textContent='Não foi possível confirmar o estoque. Reconecte e tente novamente.';}finally{checkingOrder=false;button.textContent='Finalizar pelo WhatsApp';renderCart();}
 };
 document.querySelectorAll('.delivery-fields input').forEach(input=>input.oninput=()=>input.setCustomValidity(''));
 setInterval(()=>{if(!document.hidden&&!dialog.open&&!quantityDialog.open)load();},30000);window.addEventListener('online',load);load();

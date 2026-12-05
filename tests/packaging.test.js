@@ -98,8 +98,13 @@ test('packages share unit stock, preserve exact prices, costs, cancellations and
   assert.equal((await salesRpc('receive_sale',partial,partialId)).cashExpected,70);
   await assert.rejects(salesRpc('receive_sale',{...partial,amount:77}),/até o saldo/);
   const suspendedId=randomUUID();
+  for(const item of [null,{...unitLine,quantity:1.5},{...unitLine,mode:'invalid'}]){
+    await assert.rejects(counter('suspend_sale',{party:'Maria Teste',items:[item]}),/adega_suspended_sale_items_check/);
+  }
+  await assert.rejects(command('movement',{id,type:'sale',quantity:1,price:8,payment:'A receber'}),/pelo caixa de vendas/);
   state=await counter('suspend_sale',{party:'Maria Teste',items:[unitLine]},suspendedId);
   assert.equal(state.products[0].stock,57);
+  assert.equal(state.suspended.length,1);
   await assert.rejects(salesRpc('checkout',{party:'Maria',payment:'Dinheiro',items:[unitLine],tender:12,suspendedId}),/valor recebido/);
   state=await salesRpc('checkout',{party:'Maria',payment:'Dinheiro',items:[unitLine],tender:20,suspendedId});
   assert.equal(state.suspended.length,0);

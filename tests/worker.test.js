@@ -67,7 +67,17 @@ test('profile reads and updates only authenticated profile with no owner overrid
   assert.deepEqual(await read.json(),{email:'a@example.com',companyName:'Minha loja',logo:''});
   const update=await worker.fetch(post('profile',{companyName:' Minha loja ',logo:'',owner_id:'account-b',role:'admin'},headers),env);
   assert.equal(update.status,200);assert.equal(calls.length,4);
+  assert.match(calls[2].url,/\/auth\/v1\/user$/);
+  assert.match(calls[3].url,/adega_profile_save$/);
   assert.equal(update.headers.get('cache-control'),'no-store');
+});
+test('an auth service failure does not persist a partial profile update', async t=>{
+  t.mock.method(globalThis,'fetch',async(url)=>{
+    assert.match(url,/\/auth\/v1\/user$/);
+    return Response.json({code:'unavailable'},{status:503});
+  });
+  const response=await worker.fetch(post('profile',{companyName:'Loja',logo:''},{cookie:'adega_session=account-a'}),env);
+  assert.equal(response.status,502);
 });
 
 test('profile rejects unauthenticated, oversized and executable logo data', async()=>{

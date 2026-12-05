@@ -64,6 +64,9 @@ async function supabase(env, path, token, data, method = 'POST') {
       if(response.status>=500)throw new ApiError(502,'O serviço de acesso está indisponível. Tentando reconectar.');
       if(path.includes('grant_type=refresh_token')&&[400,401,403].includes(response.status))throw new ApiError(401,'Sessão encerrada. Entre novamente.');
       if(response.status===429)throw new ApiError(429,'Muitas tentativas. Aguarde alguns minutos e tente novamente.');
+      if(path==='/auth/v1/user'&&method==='GET'&&(response.status===401||['bad_jwt','session_not_found'].includes(error.code))){
+        throw new ApiError(401,'Sessão expirada. Entre novamente.');
+      }
       const messages={signup_disabled:'Novos cadastros estão temporariamente indisponíveis.',email_not_confirmed:'Confirme seu e-mail antes de entrar. Confira sua caixa de entrada.',weak_password:'Sua senha não atende aos requisitos de segurança.',same_password:'Escolha uma senha diferente da senha atual.',otp_expired:'Link inválido ou expirado. Solicite um novo link.',over_email_send_rate_limit:'Aguarde alguns minutos antes de solicitar outro e-mail.',email_address_not_authorized:'O envio de e-mails para novos usuários ainda está sendo configurado.',email_address_invalid:'Informe um e-mail válido.',user_already_exists:'Se você já possui uma conta, entre ou recupere sua senha.'};
       if(messages[error.code])throw new ApiError(400,messages[error.code]);
       if(path.includes('/token?grant_type=password'))throw new ApiError(401,'E-mail ou senha inválidos. Confira seus dados e tente novamente.');
@@ -149,13 +152,15 @@ const router = {
         return json(await supabase(env,'/rest/v1/rpc/adega_catalog_configure',token,{p_enabled:data.enabled}));
       }
       if (url.pathname === '/api/profile') {
-        let profile;
+        let data;
         if (request.method === 'POST') {
-          const data = await body(request, 96 * 1024);
+          data = await body(request, 96 * 1024);
           if (typeof data.companyName !== 'string' || data.companyName.trim().length > 80 || typeof data.logo !== 'string' || data.logo.length > 65536 || (data.logo && !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(data.logo))) throw new ApiError(400, 'Informe um nome de até 80 caracteres e uma logo PNG válida de até 48 KB.');
-          profile = await supabase(env, '/rest/v1/rpc/adega_profile_save', token, {p_name:data.companyName.trim(),p_logo:data.logo});
-        } else profile = await supabase(env, '/rest/v1/rpc/adega_profile_get', token, {});
+        }
         const user = await supabase(env, '/auth/v1/user', token, undefined, 'GET');
+        const profile = data
+          ? await supabase(env, '/rest/v1/rpc/adega_profile_save', token, {p_name:data.companyName.trim(),p_logo:data.logo})
+          : await supabase(env, '/rest/v1/rpc/adega_profile_get', token, {});
         return json({email:user.email || '',companyName:profile.companyName,logo:profile.logo});
       }
       if (url.pathname === '/api/state' && request.method === 'GET') {

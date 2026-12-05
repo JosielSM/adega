@@ -21,7 +21,7 @@ Cada usuário tem estoque próprio, isolado por `auth.uid()`. O mesmo usuário a
 
 ## Desenvolvimento
 
-Requer Node.js 22 ou superior e npm.
+Requer Node.js 22.12 ou superior e npm.
 
 ```powershell
 npm ci
