@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
 import worker from '../src/worker.js';
 import { validPassword } from '../src/auth.js';
 const env={SUPABASE_URL:'https://project.supabase.co',SUPABASE_PUBLISHABLE_KEY:'public-key'};
@@ -87,6 +89,32 @@ test('unconfigured Google returns honest actionable error',async t=>{
   t.mock.method(globalThis,'fetch',async()=>Response.json({external:{google:false}}));
   const response=await worker.fetch(post('auth/google',{}),env);
   assert.equal(response.status,503);assert.match((await response.json()).error,/configurado/);
+});
+test('login displays only the access options enabled by the service',async()=>{
+  const source=await readFile(new URL('../auth.js',import.meta.url),'utf8');
+  for(const config of [{google:false,signup:true},{google:true,signup:false}]){
+    const google={};
+    const signup={};
+    const form={};
+    const root={
+      addEventListener(){},
+      querySelector(selector){return selector==='#access-form'?form:null;},
+      querySelectorAll(selector){return [selector==='[data-auth-google]'?google:signup];}
+    };
+    const context=vm.createContext({
+      document:{querySelector:()=>root},
+      location:{hash:'#login',search:''},
+      window:{},URLSearchParams,
+      api:async path=>{assert.equal(path,'auth/config');return config;}
+    });
+    vm.runInContext(source,context);
+    context.window.AdegaAuth.show();
+    assert.equal(google.hidden,true);
+    assert.equal(signup.hidden,true);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(google.hidden,!config.google);
+    assert.equal(signup.hidden,!config.signup);
+  }
 });
 test('expired confirmation links redirect to recovery, without leaking tokens',async t=>{
   t.mock.method(globalThis,'fetch',async()=>Response.json({code:'otp_expired'},{status:403}));

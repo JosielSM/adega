@@ -12,6 +12,15 @@ test('cart rechecks availability and price before checkout',()=>{
  assert.equal(cart.has('b'),false);assert.equal(cart.get('a').price,12);assert.equal(cart.get('a').quantity,2);
  assert.equal(reconcileCart(cart,[{id:'a',name:'A',price:12,stockUnits:10}]),false);
 });
+test('cart requires rechecking changed packaging even when price and quantity are unchanged',()=>{
+ const oldPack={id:'a:pack',name:'Cerveja · Caixa com 6 un.',price:30,units:6,stockUnits:48,quantity:2};
+ const cart=new Map([[oldPack.id,oldPack]]);
+ const resized={...oldPack,name:'Cerveja · Caixa com 12 un.',units:12};
+ assert.equal(reconcileCart(cart,[resized]),true);
+ assert.equal(cart.get(oldPack.id).quantity,2);
+ assert.equal(cart.get(oldPack.id).units,12);
+ assert.equal(reconcileCart(cart,[{...resized,stockUnits:36}]),false);
+});
 
 test('delivery address is included in WhatsApp draft with line breaks',()=>{
  const text=orderMessage([{name:'Skol',price:15,quantity:2}],' Rua A, 123\nCentro, Manaus - AM\nCasa 2 ');

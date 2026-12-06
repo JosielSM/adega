@@ -34,7 +34,11 @@ test('switching to units does not submit hidden box values; editing never adds i
  edit.inputs.purchase_mode.value='pack';edit.inputs.purchase_cost.value='5.123456';edit.fields.onchange();
  assert.equal(edit.node('#product-unit-total').textContent,'35 unidades');
  await edit.form.onsubmit({preventDefault(){}});
- assert.equal(edit.payload().action,'update_product');assert.equal(edit.payload().data.cost,5.123456);assert.equal(edit.payload().data.stock,undefined);
+ assert.equal(edit.payload().action,'update_product');assert.equal(edit.payload().data.cost,undefined);assert.equal(edit.payload().data.stock,undefined);
+ edit.inputs.purchase_cost.value='6.50';
+ await edit.form.onsubmit({preventDefault(){}});
+ assert.equal(edit.payload().data.cost,6.5);
+ assert.equal(edit.payload().data.expectedCost,5.123456);
 });
 
 test('package choice changes questions and saves grade, fardo and pack without changing the unit conversion',async()=>{

@@ -1,6 +1,10 @@
 (() => {
   let inFlight = false;
   let needsRender = false;
+  let lastRevision = null;
+  let lastFullRefresh = 0;
+  let lastSession = null;
+  const fullRefreshInterval = 120000;
   const status = document.querySelector('#sync-status');
   function connectionState(state) {
     window.dispatchEvent(new CustomEvent('adega-connection',{detail:state}));
@@ -12,13 +16,27 @@
     if (navigator.onLine === false) {status.textContent='Offline — dados podem estar desatualizados.';connectionState('offline');return;}
     if (!authenticated || busy || inFlight || document.hidden) return;
     const revision = dataRevision;
+    const generation = sessionGeneration;
+    const stillCurrent = ()=>authenticated && !busy && revision===dataRevision && generation===sessionGeneration;
+    if(lastSession!==generation){
+      lastSession = generation;
+      lastRevision = null;
+      needsRender = false;
+    }
     inFlight = true;
     try {
-      const next = await api('state');
-      if (!authenticated || busy || revision !== dataRevision) return;
-      if (JSON.stringify(next) !== JSON.stringify(db)) {
-        db = next;
-        needsRender = true;
+      const marker = await api('state/revision');
+      if(!stillCurrent()) return;
+      if(typeof marker?.revision!=='string') throw new Error('Versão de sincronização inválida.');
+      if(marker.revision!==lastRevision || Date.now()-lastFullRefresh>=fullRefreshInterval){
+        const next = await api('state');
+        if(!stillCurrent()) return;
+        lastRevision = marker.revision;
+        lastFullRefresh = Date.now();
+        if(JSON.stringify(next)!==JSON.stringify(db)){
+          db = next;
+          needsRender = true;
+        }
       }
       const form = document.querySelector('#transaction-form,#pos-checkout');
       if (needsRender && form?.adegaRefresh && !document.querySelector('dialog[open]')) {

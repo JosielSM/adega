@@ -93,3 +93,13 @@ Teste de balcão: abra um caixa com valor conhecido. Faça uma venda em dinheiro
 ## Migração de integridade do caixa
 
 Aplique `015_counter_integrity.sql` depois da migração 014. Ela rejeita pré-vendas novas com itens inválidos e vendas a receber sem vínculo com o caixa. Registros antigos são preservados. Verifique a existência de registros legados antes de planejar qualquer conciliação manual.
+
+## Publicação após as migrações de caixa e sincronização
+
+Aplique `015_counter_integrity.sql`, `016_cash_reconciliation.sql` e `017_state_revision.sql` em ordem, conforme a versão do banco de destino. Use `npm run deploy` para validar a versão do schema antes de empacotar e publicar. Forneça `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY` do mesmo projeto pelo ambiente ou pelos arquivos locais do Wrangler. A consulta de versão é pública e retorna um número, sem expor dados das contas.
+
+Depois da implantação, confira uma venda com embalagem, uma reposição paga em dinheiro, um recebimento parcial, uma retirada e uma devolução. O fechamento desconta dinheiro devolvido quando a devolução é registrada. O sistema registra o movimento, e o operador realiza a devolução no balcão. Confira também uma confirmação interrompida pela conexão e retome a venda na mesma conta.
+
+### Recuperação de dados
+
+A exportação JSON da interface serve para consulta. Mantenha um backup administrado do Postgres e uma cópia protegida das configurações de autenticação, integrações e arquivos externos ao banco. Restaure em um projeto separado, usando chaves e domínio próprios. Confira login, isolamento entre contas, contagem de produtos, saldos do caixa e notas em aberto antes de apontar um Worker para a cópia. Documente o tempo de restauração e quando a cópia foi criada. [Backup e restauração do Supabase](https://supabase.com/docs/guides/platform/backups) · [Restauração em outro projeto](https://supabase.com/docs/guides/platform/clone-project)

@@ -81,6 +81,10 @@ function productModal(id,onSaved=()=>products()){
   if(!Number.isInteger(size)||size<(isBox?2:1)||size>10000||(!editing&&(!Number.isSafeInteger(summary.units)||summary.units<0||summary.units>2147483647))){error.textContent='Confira as quantidades de embalagens e unidades.';return;}
   if(db.products.some(product=>product.id!==id&&values.code.trim()&&product.code===values.code.trim())){error.textContent='Este código já está cadastrado.';return;}
   const data={name:values.name.trim(),brand:values.brand.trim(),code:values.code.trim(),category:values.category,cost:editing?purchaseCost:summary.unitCost,price:Number(values.price),min:Number(values.min),pack_size:size,pack_name:isBox?(values.pack_name.trim()||'Caixa'):'Caixa',pack_price:isBox&&values.pack_price?Number(values.pack_price):null};
+  if(editing){
+   if(purchaseCost===Number(p.cost)) delete data.cost;
+   else data.expectedCost = Number(p.cost);
+  }
   if(!data.name)return;
   if(await saveCommand(editing?'update_product':'create_product',{...data,...(imageEditor?.values()||{}),...(editing?{id}:{stock:quantity,stock_mode:isBox?'pack':'unit'})},form)){
    modal.close();onSaved();toast(editing?'Produto atualizado.':'Produto cadastrado. Estoque calculado automaticamente.');

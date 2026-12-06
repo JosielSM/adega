@@ -140,7 +140,31 @@ test('public checkout rejects excess boxes on the server and uses database price
  const slug='12345678-1234-1234-1234-123456789012';
  assert.equal((await worker.fetch(post('catalog/checkout',{slug,items:[{id:'a:pack',quantity:5}]}),env)).status,409);
  const result=await worker.fetch(post('catalog/checkout',{slug,items:[{id:'a:pack',quantity:4,price:1,units:1}]}),env);
- assert.equal(result.status,200);assert.equal((await result.json()).items[0].price,45);
+ assert.equal(result.status,200);
+ const item=(await result.json()).items[0];
+ assert.equal(item.price,45);
+ assert.equal(item.units,12);
+});
+test('a public checkout stops if the store no longer has a WhatsApp number',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>Response.json({whatsapp:'',products:[{id:'a',name:'Cerveja',price:5,availableUnits:48}]}));
+ const response=await worker.fetch(post('catalog/checkout',{slug:'12345678-1234-1234-1234-123456789012',items:[{id:'a:unit',quantity:1}]}),env);
+ assert.equal(response.status,409);
+ assert.match((await response.json()).error,/sem WhatsApp/);
+});
+
+test('state revision uses the authenticated RPC without requesting the full state',async t=>{
+ const root='https://adega.example/api/state/revision';
+ assert.equal((await worker.fetch(new Request(root),env)).status,401);
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  assert.match(url,/\/adega_state_revision$/);
+  assert.equal(options.headers.Authorization,'Bearer owner-token');
+  assert.deepEqual(JSON.parse(options.body),{});
+  return Response.json({revision:'7'});
+ });
+ const response=await worker.fetch(new Request(root,{headers:{cookie:'adega_session=owner-token'}}),env);
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('cache-control'),'no-store');
+ assert.deepEqual(await response.json(),{revision:'7'});
 });
 
 test('old catalog tabs must reload before continuing with stock operations',async()=>{assert.equal((await worker.fetch(new Request('https://adega.example/api/catalog?loja=12345678-1234-1234-1234-123456789012'),env)).status,426);});

@@ -10,7 +10,7 @@ export async function authRoute(request, env, { supabase, body, json, cookie, se
   const flowCookie=(name,value,age=600)=>`${name}=${value}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=${age}${url.protocol==='https:'?'; Secure':''}`;
   const headersWithCookies=(...values)=>{const headers=new Headers({'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});values.forEach(value=>headers.append('Set-Cookie',value));return headers;};
   const recoveryHeaders=auth=>headersWithCookies(flowCookie('adega_recovery',auth.access_token,600),flowCookie('adega_recovery_refresh',auth.refresh_token||'',auth.refresh_token?600:0));
-  const redirect=(destination,headers=new Headers({'Cache-Control':'no-store'}))=>{headers.set('Location',new URL(destination,origin).href);return new Response(null,{status:303,headers});};
+  const redirect=(destination,headers=headersWithCookies())=>{headers.set('Location',new URL(destination,origin).href);return new Response(null,{status:303,headers});};
   const credentials=data=>{
     if(typeof data.email!=='string'||data.email.length>254||!/^\S+@\S+\.\S+$/.test(data.email.trim()))throw new ApiError(400,'Informe um e-mail válido.');
     return data.email.trim().toLowerCase();
@@ -49,7 +49,7 @@ export async function authRoute(request, env, { supabase, body, json, cookie, se
       const auth=await supabase(env,'/auth/v1/verify',null,{token_hash:token,type});
       if(!auth.access_token)throw new ApiError(400,'Não foi possível validar este link.');
       if(type==='recovery')return redirect('/#redefinir',recoveryHeaders(auth));
-      return redirect('/#vendas',sessionHeaders(request,auth));
+      return redirect('/?confirmed=1#login');
     }catch(error){return redirect('/?auth_error='+encodeURIComponent(error.message)+'#recuperar');}
   }
   if(path==='/api/auth/password' && request.method==='POST'){

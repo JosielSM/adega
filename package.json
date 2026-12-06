@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy",
+    "deploy": "node scripts/check-schema.mjs && npm run build && wrangler deploy",
     "check": "node --check app.js && node --check product-form.js && node --check product-images.js && node --check money-inputs.js && node --check src/worker.js && node --test",
     "types": "wrangler types"
   },

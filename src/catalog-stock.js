@@ -13,6 +13,6 @@ export function validateCatalogCart(catalog,items){
   const units=item.quantity*size,total=(used.get(id)||0)+units;
   if(!Number.isSafeInteger(total)||total>p.availableUnits)throw Error('Estoque insuficiente para '+p.name+'. Há '+p.availableUnits+' unidades ('+Math.floor(p.availableUnits/(p.packSize||1))+' embalagens completas). Unidades e embalagens compartilham o mesmo saldo.');
   used.set(id,total);
-  return {id:item.id,name:p.name+(mode==='pack'?' · '+(p.packName||'Caixa')+' com '+size+' un.':' · Unidade'),quantity:item.quantity,price};
+  return {id:item.id,name:p.name+(mode==='pack'?' · '+(p.packName||'Caixa')+' com '+size+' un.':' · Unidade'),quantity:item.quantity,price,units:size};
  });
 }

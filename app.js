@@ -12,6 +12,29 @@ let renderedPage=null;
 let restockProductId=null;
 let checkoutDraft;
 let sessionGeneration=0;
+const checkoutStorageKey = 'adega.checkout.v1';
+function loadCheckoutDraft(){
+  if(!db.accountId) return;
+  try {
+    const stored = JSON.parse(window.sessionStorage.getItem(checkoutStorageKey) || 'null');
+    const draft = stored?.draft;
+    if(stored?.accountId===db.accountId && Array.isArray(draft?.items) && draft.items.every(item=>
+      item && Number.isSafeInteger(item.quantity) && item.quantity>0 && Number.isFinite(item.price) && item.price>0 &&
+      (item.mode==='unit' || (item.mode==='pack' && Number.isSafeInteger(item.packSize) && item.packSize>=2))
+    )){
+      const pending = draft.pending;
+      if(!pending || (typeof pending.command?.requestId==='string' && pending.command.signature===JSON.stringify({action:'checkout',payload:pending.payload}))) return draft;
+    }
+    if(stored) window.sessionStorage.removeItem(checkoutStorageKey);
+  } catch { /* The cart still works if storage is unavailable. */ }
+}
+function persistCheckoutDraft(draft,accountId){
+  if(!accountId || accountId!==db.accountId || draft!==checkoutDraft) return;
+  try {
+    if(draft.items.length || draft.pending) window.sessionStorage.setItem(checkoutStorageKey,JSON.stringify({accountId,draft}));
+    else window.sessionStorage.removeItem(checkoutStorageKey);
+  } catch { /* A storage failure must not interrupt checkout. */ }
+}
 const accountChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('adega-access'):null;
 function invalidateAccount(message='Sua sessão mudou em outra aba. Entre novamente.'){sessionGeneration++;authenticated=false;db={products:[],movements:[]};document.querySelector('#modal').close();login(message);}
 if(accountChannel)accountChannel.onmessage=event=>{
@@ -105,7 +128,7 @@ content.addEventListener?.('click',event=>{
 });
 function compactList(items,limit,label){return items.slice(0,limit).join('')+(items.length>limit?`<details class="more-records"><summary>Ver mais ${items.length-limit} ${label}</summary>${items.slice(limit).join('')}</details>`:'')}
 function mobileProducts(list){return `<div class="mobile-records" aria-label="Lista de produtos">${compactList(list.map(p=>`<details class="record" data-record="${esc(p.id)}"><summary><span class="record-main"><strong>${esc(p.name)}</strong><span>${money(p.price)} · ${stockBreakdown(p)}</span></span>${p.active?stock(p):'<span class="pill out">Inativo</span>'}<span class="record-chevron" aria-hidden="true">⌄</span></summary><div class="record-body"><dl><div><dt>Categoria</dt><dd>${esc(p.category)}</dd></div><div><dt>Marca</dt><dd>${esc(p.brand||'Sem marca')}</dd></div><div><dt>Código</dt><dd>${esc(p.code||'Sem código')}</dd></div><div><dt>Custo</dt><dd>${money(p.cost)}</dd></div><div><dt>Venda por unidade</dt><dd>${money(p.price)}</dd></div>${p.pack_size>1?`<div><dt>${esc(p.pack_name)} (${p.pack_size} un.)</dt><dd>${p.pack_price?money(p.pack_price):'Preço não definido'}</dd></div>`:''}<div><dt>Estoque mínimo</dt><dd>${p.min} un.</dd></div></dl><div class="actions"><button class="secondary" data-edit="${p.id}">Editar produto</button><button class="secondary" data-toggle="${p.id}">${p.active?'Inativar':'Ativar'}</button><button class="danger" data-delete="${p.id}">Excluir produto</button></div><p class="record-hint">${p.active?'Inativar mantém o histórico e impede novas movimentações.':'Ative o produto para registrar compras e vendas.'}</p></div></details>`),8,'produtos')}</div>`}
-function mobileMovements(list){return `<div class="mobile-records" aria-label="Lista de movimentações">${compactList(list.map(m=>`<details class="record"><summary><span class="record-main"><strong>${esc(m.name)}</strong><span>${{sale:m.cancelledAt?'Venda cancelada':m.payment==='A receber'?'Venda em aberto':'Venda',purchase:'Compra',opening:'Estoque inicial'}[m.type]} · ${movementQuantity(m)}</span></span><strong class="record-total">${money(movementTotal(m))}</strong><span class="record-chevron" aria-hidden="true">⌄</span></summary><div class="record-body"><dl><div><dt>Data e hora</dt><dd>${date(m.date)}</dd></div>${m.itemCount>1?'':`<div><dt>Valor unitário</dt><dd>${money(m.price)}</dd></div>`}<div><dt>Quantidade</dt><dd>${movementQuantity(m)}</dd></div><div><dt>${m.type==='sale'?'Cliente':'Fornecedor'}</dt><dd>${esc(m.party||'Não informado')}</dd></div>${m.payment?`<div><dt>Pagamento</dt><dd>${esc(m.payment)}</dd></div>`:''}</dl><div class="actions">${saleAction(m)}</div><p class="record-hint">${m.cancelledAt?'Quantidade devolvida ao estoque.':'Movimentação registrada. Cancelamentos preservam o histórico.'}</p></div></details>`),3,'movimentações')}</div>`}
+function mobileMovements(list){return `<div class="mobile-records" aria-label="Lista de movimentações">${compactList(list.map(m=>`<details class="record"><summary><span class="record-main"><strong>${esc(m.name)}</strong><span>${{sale:m.cancelledAt?'Venda cancelada':m.payment==='A receber'?'Venda em aberto':'Venda',purchase:'Compra',opening:'Estoque inicial'}[m.type]} · ${movementQuantity(m)}</span></span><strong class="record-total">${money(movementTotal(m))}</strong><span class="record-chevron" aria-hidden="true">⌄</span></summary><div class="record-body"><dl><div><dt>Data e hora</dt><dd>${date(m.date)}</dd></div>${m.itemCount>1?'':`<div><dt>Valor unitário</dt><dd>${money(m.price)}</dd></div>`}<div><dt>Quantidade</dt><dd>${movementQuantity(m)}</dd></div><div><dt>${m.type==='sale'?'Cliente':'Fornecedor'}</dt><dd>${esc(m.party||'Não informado')}</dd></div>${m.payment?`<div><dt>Pagamento</dt><dd>${esc(m.type==='sale'?salePaymentMethod(m):m.payment)}</dd></div>`:''}</dl><div class="actions">${saleAction(m)}</div><p class="record-hint">${m.cancelledAt?'Quantidade devolvida ao estoque.':'Movimentação registrada. Cancelamentos preservam o histórico.'}</p></div></details>`),3,'movimentações')}</div>`}
 function stats(){const sales=db.movements.filter(m=>m.type==='sale'&&!m.cancelledAt);const revenue=sales.reduce((a,m)=>a+movementTotal(m),0);const profit=sales.reduce((a,m)=>a+movementTotal(m)-m.quantity*m.cost,0);return `<div class="stats"><div class="stat"><span class="stat-label">Valor vendido</span><strong>${money(revenue)}</strong><small>${new Set(sales.map(sale=>sale.saleId || sale.id)).size} vendas · inclui vendas a receber</small></div><div class="stat"><span class="stat-label">Lucro bruto</span><strong>${money(profit)}</strong><small>Receita menos custo das bebidas</small></div><div class="stat"><span class="stat-label">Unidades em estoque</span><strong>${db.products.reduce((a,p)=>a+p.stock,0)}</strong><small>${db.products.filter(p=>p.active).length} produtos ativos</small></div><div class="stat"><span class="stat-label">Valor do estoque</span><strong>${money(db.products.reduce((a,p)=>a+p.stock*p.cost,0))}</strong><small>Calculado pelo custo de aquisição</small></div></div>`}
 function groupedMovements(list){
   const sales = new Map();
@@ -125,7 +148,7 @@ function groupedMovements(list){
   for(const row of sales.values()) if(row.itemCount>1) row.name = `Venda com ${row.itemCount} itens`;
   return rows;
 }
-function movementTable(list,alreadyGrouped=false){if(!alreadyGrouped)list=groupedMovements(list);if(!list.length)return empty('Registre uma compra ou venda para acompanhar suas movimentações.');return mobileMovements(list)+`<div class="table-wrap desktop-records"><table><thead><tr><th>PRODUTO / DATA</th><th>TIPO</th><th>QUANTIDADE</th><th>TOTAL</th><th>AÇÕES / STATUS</th></tr></thead><tbody>${list.map(m=>`<tr><td class="product-name">${esc(m.name)}<small>${date(m.date)}${m.party?' · '+esc(m.party):''}</small></td><td><span class="pill ${m.type==='sale'?'':'low'}">${{sale:m.cancelledAt?'Venda cancelada':m.payment==='A receber'?'Venda em aberto':'Venda',purchase:'Compra',opening:'Estoque inicial'}[m.type]}</span></td><td>${movementQuantity(m)}</td><td>${money(movementTotal(m))}</td><td>${saleAction(m)}</td></tr>`).join('')}</tbody></table></div>`}
+function movementTable(list,alreadyGrouped=false){if(!alreadyGrouped)list=groupedMovements(list);if(!list.length)return empty('Registre uma compra ou venda para acompanhar suas movimentações.');return mobileMovements(list)+`<div class="table-wrap desktop-records"><table><thead><tr><th>PRODUTO / DATA</th><th>TIPO</th><th>QUANTIDADE</th><th>TOTAL</th><th>PAGAMENTO</th><th>AÇÕES / STATUS</th></tr></thead><tbody>${list.map(m=>`<tr><td class="product-name">${esc(m.name)}<small>${date(m.date)}${m.party?' · '+esc(m.party):''}</small></td><td><span class="pill ${m.type==='sale'?'':'low'}">${{sale:m.cancelledAt?'Venda cancelada':m.payment==='A receber'?'Venda em aberto':'Venda',purchase:'Compra',opening:'Estoque inicial'}[m.type]}</span></td><td>${movementQuantity(m)}</td><td>${money(movementTotal(m))}</td><td>${esc(m.type==='sale'?salePaymentMethod(m) || '—':'—')}</td><td>${saleAction(m)}</td></tr>`).join('')}</tbody></table></div>`}
 function panel(){const low=db.products.filter(p=>p.active&&p.stock<=p.min);content.innerHTML=heading('Seu negócio em um olhar','Acompanhe os números e cuide do que mais importa.','<a href="#vendas"><button>＋ Nova venda</button></a>')+stats()+`<div class="grid"><div class="card"><div class="card-head"><div><h2>Movimentações recentes</h2><p>As últimas entradas e saídas da sua distribuidora</p></div><a class="text-link" href="#historico">Ver todas ↗</a></div>${movementTable(groupedMovements([...db.movements].reverse()).slice(0,5),true)}</div><div><div class="card"><div class="card-head"><div><h2>Atenção ao estoque</h2><p>Produtos que precisam de reposição</p></div><span class="badge">${low.length} itens</span></div>${low.length?low.map(p=>`<div class="bar-row"><div class="bar-label"><span>${esc(p.name)}</span><div class="restock-actions"><b>${stockBreakdown(p)}</b><button class="secondary small" data-restock="${p.id}" aria-label="Repor estoque de ${esc(p.name)}">Repor estoque</button></div></div></div>`).join('')+'<div class="card-head"><a class="text-link" href="#compras">Registrar reposição ↗</a></div>':empty('Nenhum produto com estoque baixo.')}</div><div class="notice">Um estoque organizado faz a diferença. Cadastre suas bebidas e registre cada entrada e saída.</div></div></div>`}
 function products(){content.innerHTML=heading('Produtos e estoque','Todas as suas bebidas, organizadas em um só lugar.','<button id="new-product">＋ Novo produto</button>')+`<div class="card"><div class="card-head"><h2>Catálogo de bebidas</h2><span class="badge">${db.products.length} produtos</span></div><div class="toolbar"><input id="search" aria-label="Buscar produto" placeholder="Buscar por nome, código ou marca…"><select id="category-filter" aria-label="Categoria"><option value="">Todas as categorias</option>${categories.map(c=>`<option>${c}</option>`).join('')}</select></div><div id="product-table"></div></div>`;document.querySelector('#new-product').onclick=()=>productModal();document.querySelector('#search').oninput=productRows;document.querySelector('#category-filter').onchange=productRows;productRows()}
 const categories=['Cervejas','Vinhos','Destilados','Espumantes','Refrigerantes','Águas','Energéticos','Sucos','Outros'];
@@ -148,12 +171,15 @@ function closeReceipt(){
 function saleLines(sale){
   return sale.saleId?db.movements.filter(line=>line.saleId===sale.saleId):[sale];
 }
+function salePaymentMethod(sale,payments=receivedFor(sale.saleId)){
+  return sale.payment==='A receber' || !payments.length ? sale.payment : [...new Set(payments.map(payment=>payment.method))].join(' + ');
+}
 function showReceipt(sale){
   const company = companyIdentity.name;
   const lines = saleLines(sale);
   const total = lines.reduce((sum,line)=>sum+Math.round(movementTotal(line)*100),0)/100;
   const payments = receivedFor(sale.saleId);
-  const paymentMethod = payments.length ? [...new Set(payments.map(payment=>payment.method))].join(' + ') : sale.payment;
+  const paymentMethod = salePaymentMethod(sale,payments);
   document.querySelector('#receipt-details').innerHTML = `
     <div class="receipt-header">
       <strong>${esc(company)}</strong>
@@ -211,7 +237,7 @@ function customerModal(){
   modal.showModal();
 }
 function receivedFor(saleId){
-  return (db.payments || []).filter(payment=>payment.sale_id===saleId);
+  return saleId?(db.payments || []).filter(payment=>payment.sale_id===saleId):[];
 }
 function outstanding(sale){
   return (Math.round(movementTotal(sale)*100)-receivedFor(sale.saleId).reduce((sum,p)=>sum+Math.round(p.amount*100),0))/100;
@@ -220,6 +246,7 @@ function receivablesModal(){
   const modal = document.querySelector('#modal');
   const form = document.querySelector('#modal-form');
   const fields = document.querySelector('#modal-fields');
+  const shift = (db.cashShifts || []).find(row=>!row.closed_at);
   const pending = groupedMovements([...db.movements].reverse().filter(m=>m.saleId&&m.payment==='A receber'&&!m.cancelledAt));
   document.querySelector('#modal-title').textContent = 'Vendas em aberto';
   document.querySelector('#form-error').textContent = '';
@@ -259,7 +286,9 @@ function receivablesModal(){
     if(!id){document.querySelector('#form-error').textContent='Selecione uma venda em aberto.';return;}
     const amount=form.elements.amount.valueAsNumber;
     if(!Number.isFinite(amount) || amount<=0) return;
-    if(await saveCommand('receive_sale',{id,payment:form.elements.method.value,amount},form)){
+    const payment=form.elements.method.value;
+    if(payment==='Dinheiro' && !shift){document.querySelector('#form-error').textContent='Abra o caixa antes de receber em dinheiro.';return;}
+    if(await saveCommand('receive_sale',{id,payment,amount,...(payment==='Dinheiro'?{cashShiftId:shift.id}:{})},form)){
       modal.close();
       const sale = db.movements.find(m=>m.saleId===id);
       const expected=document.querySelector('#pos-expected');
@@ -285,7 +314,8 @@ function counterModal(title,body,submitLabel,onSubmit){
 function cashShiftModal(){
   const shift=(db.cashShifts || []).find(row=>!row.closed_at);
   const recent=(db.cashShifts || []).find(row=>row.closed_at);
-  const details=shift?`<p>Inicial <strong>${money(shift.opening)}</strong> · Esperado <strong>${money(db.cashExpected)}</strong></p>`:'';
+  const details=shift?`<p>Inicial <strong>${money(shift.opening)}</strong> · Esperado <strong>${money(db.cashExpected)}</strong></p>
+    <button type="button" class="secondary" id="cash-entry-open">Registrar entrada, saída ou devolução</button>`:'';
   const previous=recent?`<p>Último fechamento em ${date(recent.closed_at)}. Esperado ${money(recent.expected)}, contado ${money(recent.counted)}, diferença ${money(recent.counted-recent.expected)}.</p>`:'';
   counterModal(shift?'Fechar caixa':'Abrir caixa',details+field(shift?'Valor contado (R$)':'Valor inicial (R$)','amount','','number','required min="0" step="0.01"')+previous,
     shift?'Confirmar fechamento':'Confirmar abertura',async(form,modal)=>{
@@ -295,11 +325,15 @@ function cashShiftModal(){
         modal.close();render();toast(shift?'Fechamento registrado.':'Caixa aberto.');
       } else document.querySelector('#form-error').textContent=form.adegaError;
     });
+  if(shift) document.querySelector('#cash-entry-open').onclick=()=>{
+    document.querySelector('#modal').close();
+    cashEntriesModal(shift);
+  };
 }
 function suspendedSalesModal(draft){
   const sales=(db.suspended || []).filter(sale=>sale && Array.isArray(sale.payload?.items) && sale.payload.items.length);
   counterModal('Pré-vendas suspensas',`<label>Pré-venda<select name="ticket" required><option value="">${sales.length?'Selecione uma pré-venda':'Nenhuma pré-venda suspensa'}</option>
-    ${sales.map(sale=>`<option value="${esc(sale.id)}">${esc(sale.payload.party || 'Balcão')} · ${date(sale.created_at)} · ${sale.payload.items.length} linhas</option>`).join('')}</select></label>`,
+    ${sales.map(sale=>`<option value="${esc(sale.id)}">${esc(sale.payload.party || 'Balcão')} · ${date(sale.created_at)} · ${sale.payload.items.length} linhas</option>`).join('')}</select></label>${sales.length?'<button class="danger" id="discard-pre-sale" type="button">Excluir pré-venda selecionada</button>':''}`,
     'Retomar pré-venda',(form,modal)=>{
       if(draft.items.length || draft.pending){document.querySelector('#form-error').textContent='Suspenda ou finalize a venda atual antes de retomar outra.';return;}
       const sale=sales.find(row=>row.id===form.elements.ticket.value);
@@ -311,19 +345,40 @@ function suspendedSalesModal(draft){
         const price=Number(mode==='pack'?product?.pack_price:product?.price);
         const quantity=Number(item.quantity);
         if(!product || !(price>0) || !Number.isSafeInteger(quantity) || quantity<1) return null;
-        return {id:product.id,mode,price,quantity,name:product.name,label:mode==='pack'?(product.pack_name || 'Caixa'):'Unidade'};
+        const packSize=mode==='pack'?Number(item.packSize ?? product.pack_size):1;
+        if(!Number.isSafeInteger(packSize) || (mode==='pack' && packSize<2)) return null;
+        return {id:product.id,mode,price,quantity,packSize,name:product.name,label:mode==='pack'?(product.pack_name || 'Caixa'):'Unidade'};
       });
       if(items.some(item=>!item)){document.querySelector('#form-error').textContent='Um produto da pré-venda está indisponível.';return;}
       const payment=['Pix','Dinheiro','Cartão de débito','Cartão de crédito','A receber'].includes(sale.payload.payment)?sale.payload.payment:'Pix';
       const customerId=(db.customers || []).some(c=>c.id===sale.payload.customerId)?sale.payload.customerId:'';
       Object.assign(draft,{items,party:String(sale.payload.party || ''),customerId,payment,suspendedId:sale.id,tender:'',pending:null});
+      persistCheckoutDraft(draft,db.accountId);
       modal.close();render();
     });
+  if(sales.length) document.querySelector('#discard-pre-sale').onclick=async event=>{
+    if(busy) return;
+    const form=document.querySelector('#modal-form');
+    const error=document.querySelector('#form-error');
+    const button=event.currentTarget;
+    const sale=sales.find(row=>row.id===form.elements.ticket.value);
+    if(!sale){error.textContent='Selecione a pré-venda a excluir.';return;}
+    if(draft.suspendedId===sale.id){error.textContent='Essa pré-venda está aberta na tela de vendas.';return;}
+    if(!window.confirm('Excluir a pré-venda selecionada? O estoque continuará igual.')) return;
+    if(await saveCommand('discard_suspended',{id:sale.id},button)){
+      document.querySelector('#modal').close();
+      suspendedSalesModal(draft);
+      toast('Pré-venda excluída.');
+    } else error.textContent=button.adegaError;
+  };
 }
 
 function pointOfSale(){
-  const shift = (db.cashShifts || []).find(row=>!row.closed_at);
-  const draft = checkoutDraft ??= {items:[],party:'',customerId:'',payment:'Pix',tender:'',suspendedId:'',pending:null};
+  let shift = (db.cashShifts || []).find(row=>!row.closed_at);
+  const accountId = db.accountId;
+  const recovered = checkoutDraft?null:loadCheckoutDraft();
+  const draft = checkoutDraft ??= recovered || {items:[],party:'',customerId:'',payment:'Pix',tender:'',suspendedId:'',pending:null};
+  const storeDraft = ()=>persistCheckoutDraft(draft,accountId);
   const customerOptions = ()=>'<option value="">Digitar nome</option>'+(db.customers || []).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}${c.phone?' · '+esc(c.phone):''}</option>`).join('');
   let displayedCustomers = customerOptions();
   const {name:brandName, logo:brandLogo} = companyIdentity;
@@ -393,10 +448,10 @@ function pointOfSale(){
   form.adegaRefresh = ()=>{
     if(results.contains(document.activeElement)) return false;
     if(!catalogPanel.hidden) paintResults();
-    const currentShift = (db.cashShifts || []).find(row=>!row.closed_at);
-    find('#pos-shift').textContent = currentShift?'Fechar caixa':'Abrir caixa';
-    find('#pos-balance').hidden = !currentShift;
-    find('#pos-expected').textContent = currentShift?money(db.cashExpected):'';
+    shift = (db.cashShifts || []).find(row=>!row.closed_at);
+    find('#pos-shift').textContent = shift?'Fechar caixa':'Abrir caixa';
+    find('#pos-balance').hidden = !shift;
+    find('#pos-expected').textContent = shift?money(db.cashExpected):'';
     const updatedCustomers = customerOptions();
     if(updatedCustomers!==displayedCustomers && !draft.pending){
       const select = form.elements.customerId;
@@ -408,6 +463,7 @@ function pointOfSale(){
         form.elements.party.readOnly = false;
       }
       displayedCustomers = updatedCustomers;
+      storeDraft();
     }
     return updatedCustomers===displayedCustomers;
   };
@@ -423,6 +479,7 @@ function pointOfSale(){
 
   form.oninput = event=>{
     if(event.target.matches?.('[data-quantity]')) event.target.setCustomValidity('');
+    if(!['tender','party','payment','customerId'].includes(event.target.name)) return;
     if(event.target.name==='tender'){draft.tender=event.target.value;updateTotal();}
     if(event.target.name==='party') draft.party = event.target.value;
     if(event.target.name==='payment'){
@@ -436,6 +493,7 @@ function pointOfSale(){
       form.elements.party.value = draft.party;
       form.elements.party.readOnly = Boolean(customer);
     }
+    storeDraft();
   };
   find('#pos-new-product').onclick = ()=>productModal(undefined,paintResults);
   find('#pos-shift').onclick=cashShiftModal;
@@ -444,6 +502,8 @@ function pointOfSale(){
     if(busy || draft.pending || !items.length || draft.suspendedId) return;
     const payload={party:draft.party,customerId:draft.customerId,payment:draft.payment,items};
     if(await saveCommand('suspend_sale',payload,event.currentTarget)){
+      items.length = 0;
+      storeDraft();
       checkoutDraft=undefined;
       render();toast('Pré-venda suspensa. Estoque disponível.');
     }
@@ -498,7 +558,7 @@ function pointOfSale(){
   }
   function paintCart(){
     cart.innerHTML = items.length?`<table><thead><tr><th scope="col">Produto</th><th scope="col">Qtd.</th><th scope="col">Preço unit.</th><th scope="col">Subtotal</th><th scope="col">Ação</th></tr></thead>
-      <tbody>${items.map((item,index)=>`<tr><td><strong>${esc(item.name)}</strong><small>${esc(item.label)}</small></td>
+      <tbody>${items.map((item,index)=>`<tr><td><strong>${esc(item.name)}</strong><small>${esc(item.label)}${item.mode==='pack'?` · ${esc(item.packSize)} un.`:''}</small></td>
         <td><input type="number" min="1" step="1" required value="${item.quantity}" data-quantity="${index}" title="F4 para editar a quantidade do último item" aria-label="Quantidade de ${esc(item.name)} em ${esc(item.label)}"></td>
         <td class="pos-unit-price">${money(item.price)}</td>
         <td data-line-total>${money(item.quantity*item.price)}</td>
@@ -520,7 +580,11 @@ function pointOfSale(){
   }
   function setQuantity(item, quantity){
     const product = activeProducts().find(p=>p.id===item.id);
-    const factor = line=>line.mode==='pack'?(product?.pack_size || 1):1;
+    const factor = line=>line.mode==='pack'?line.packSize:1;
+    if(product && item.mode==='pack' && Number(product.pack_size)!==item.packSize){
+      feedback.textContent = `A embalagem de ${item.name} mudou. Remova o item e adicione a embalagem atualizada.`;
+      return false;
+    }
     const reserved = items.filter(line=>line!==item && line.id===item.id).reduce((sum,line)=>sum+line.quantity*factor(line),0);
     if(!product || !Number.isSafeInteger(quantity) || quantity<1 || reserved+quantity*factor(item)>product.stock){
       feedback.textContent = `Confira a quantidade de ${item.name}. Estoque atual: ${product?.stock ?? 0} un.`;
@@ -538,9 +602,10 @@ function pointOfSale(){
     const price = Number(mode==='pack'?product.pack_price:product.price);
     if(!(price>0)){feedback.textContent='Confira o preço cadastrado do produto.';return;}
     if(!existing && items.length>=100){feedback.textContent='A venda pode ter até 100 linhas.';return;}
-    item ??= {id:product.id,mode,name:product.name,label:mode==='pack'?product.pack_name || 'Caixa':'Unidade',price,quantity:0};
+    item ??= {id:product.id,mode,name:product.name,label:mode==='pack'?product.pack_name || 'Caixa':'Unidade',packSize:mode==='pack'?Number(product.pack_size):1,price,quantity:0};
     if(setQuantity(item,item.quantity+1)){
       if(!existing) items.push(item);
+      storeDraft();
       paintCart();
       cart.scrollTop = cart.scrollHeight;
       search.value = '';
@@ -580,6 +645,7 @@ function pointOfSale(){
     const valid = setQuantity(item,input.valueAsNumber);
     input.setCustomValidity(valid?'':feedback.textContent);
     if(!valid) return false;
+    storeDraft();
     input.closest('tr').querySelector('[data-line-total]').textContent = money(item.quantity*item.price);
     updateTotal();
     return true;
@@ -590,6 +656,7 @@ function pointOfSale(){
     if(!button || busy || draft.pending) return;
     items.splice(Number(button.dataset.remove),1);
     if(!items.length) draft.suspendedId = '';
+    storeDraft();
     feedback.textContent = '';
     paintCart();
     search.focus();
@@ -611,6 +678,7 @@ function pointOfSale(){
       }
       if(revisedPrices.some((price,index)=>price!==items[index].price)){
         items.forEach((item,index)=>{item.price = revisedPrices[index];});
+        storeDraft();
         paintCart();
         feedback.textContent = 'Os preços foram atualizados. Confira o total antes de confirmar a venda.';
         form.querySelector('#pos-finish').focus();
@@ -621,16 +689,18 @@ function pointOfSale(){
     const party = draft.pending?.payload.party ?? form.elements.party.value.trim();
     if(!party){feedback.textContent='Informe o nome do cliente.';form.elements.party.focus();return;}
     const payment = form.elements.payment.value;
+    if(!draft.pending && payment==='Dinheiro' && !shift){feedback.textContent='Abra o caixa antes de vender em dinheiro.';find('#pos-shift').focus();return;}
     const tender=payment==='Dinheiro' && draft.tender?Number(draft.tender):null;
     const total=items.reduce((sum,item)=>sum+item.quantity*Math.round(item.price*100),0)/100;
     if(!draft.pending && payment==='Dinheiro' && (tender===null || !Number.isFinite(tender) || tender<total)){
       feedback.textContent='Informe um valor recebido igual ou superior ao total.';form.elements.tender.focus();return;
     }
-    const payload = draft.pending?.payload ?? {party,payment,tender,suspendedId:draft.suspendedId,customerId:draft.customerId,items:items.map(({id,mode,quantity,price})=>({id,mode,quantity,price}))};
+    const payload = draft.pending?.payload ?? {party,payment,tender,suspendedId:draft.suspendedId,customerId:draft.customerId,...(payment==='Dinheiro'?{cashShiftId:shift.id}:{}),items:items.map(({id,mode,quantity,price,packSize})=>({id,mode,quantity,price,...(mode==='pack'?{packSize}:{})}))};
     if(draft.pending) form.adegaCommand = draft.pending.command;
     const submission = saveCommand('checkout',payload,form);
     const command = form.adegaCommand;
     draft.pending = {payload,command};
+    storeDraft();
     setCheckoutEditing(false);
     feedback.textContent = 'Confirmando venda…';
     const saved = await submission;
@@ -643,6 +713,7 @@ function pointOfSale(){
       draft.tender = '';
       draft.suspendedId = '';
     }
+    storeDraft();
     const activeForm = find('#pos-checkout');
     if(activeForm && activeForm!==form && checkoutDraft===draft){
       render();
@@ -680,7 +751,7 @@ function pointOfSale(){
   if(draft.pending){
     setCheckoutEditing(false);
     feedback.textContent = 'Verifique a situação da venda pendente.';
-  }
+  } else if(recovered) feedback.textContent = 'Venda recuperada nesta aba.';
   search.focus();
 }
 
@@ -707,6 +778,7 @@ function transaction(){
           ${field('Custo por unidade ou embalagem (R$)','price','','number','required min="0.01" step="0.01" id="unit-price"')}
           ${field('Fornecedor (opcional)','party','','text','maxlength="150"')}
         </div>
+        <label id="restock-cash-choice" hidden><input type="checkbox" name="paidFromCash" disabled> Pagar reposição com dinheiro do caixa</label>
         <div class="form-summary"><span>Total da compra</span><strong id="transaction-total">${money(0)}</strong></div>
         <p id="transaction-stock" class="note" aria-live="polite"></p>
         <p id="transaction-error" role="alert"></p>
@@ -729,6 +801,8 @@ function transaction(){
   const results = queryElement('#transaction-results');
   const status = queryElement('#transaction-search-status');
   const error = queryElement('#transaction-error');
+  let packSize = 1;
+  let purchaseShift;
   form.adegaRefresh = ()=>{
     if(results.contains(document.activeElement)) return false;
     displayResults();
@@ -738,7 +812,7 @@ function transaction(){
   function total(){
     const selected = selectedProduct();
     const count = Number(form.elements.quantity.value);
-    const units = count*(form.elements.mode.value==='pack'?(selected?.pack_size ?? 1):1);
+    const units = count*packSize;
     queryElement('#transaction-total').textContent = money(Number(price.value)*count);
     queryElement('#transaction-stock').textContent = selected?`${units} unidades serão adicionadas ao estoque. Saldo atual: ${selected.stock} unidades.`:'';
   }
@@ -750,8 +824,9 @@ function transaction(){
     pack.textContent = pack.disabled?'Embalagens completas':`${product.pack_name || 'Caixa'} com ${product.pack_size} unidades`;
     if(pack.disabled) mode.value = 'unit';
     const packed = mode.value==='pack';
+    packSize = packed?Number(product.pack_size):1;
     if(!product) price.value = '';
-    else price.value = Math.round(product.cost*(packed?product.pack_size:1)*100)/100;
+    else price.value = Math.round(product.cost*packSize*100)/100;
     total();
   };
   function matchingProducts(){
@@ -772,6 +847,13 @@ function transaction(){
       form.elements.quantity.value = '1';
     }
     prod.value = product.id;
+    purchaseShift = (db.cashShifts || []).find(row=>!row.closed_at);
+    const paidFromCash = form.elements.paidFromCash;
+    if(paidFromCash){
+      paidFromCash.disabled = !purchaseShift;
+      paidFromCash.checked = false;
+      queryElement('#restock-cash-choice').hidden = !purchaseShift;
+    }
     queryElement('#transaction-selected').textContent = product.name;
     error.textContent = '';
     prod.onchange();
@@ -812,8 +894,13 @@ function transaction(){
     const unit = Number(price.value);
     if(!Number.isSafeInteger(quantity) || quantity<1 || !Number.isFinite(unit) || unit<=0) return;
     const mode = form.elements.mode.value;
+    if(mode==='pack' && Number(product.pack_size)!==packSize){
+      error.textContent = 'A embalagem mudou. Feche a reposição e selecione o produto novamente.';
+      return;
+    }
     const party = form.elements.party.value.trim();
-    const payload = {id:product.id,type,quantity,mode,price:unit,party,payment:''};
+    const cashShiftId = form.elements.paidFromCash?.checked?purchaseShift?.id:undefined;
+    const payload = {id:product.id,type,quantity,mode,price:unit,party,payment:'',...(mode==='pack'?{packSize}:{}),...(cashShiftId?{cashShiftId}:{})};
     error.textContent = '';
     if(await saveCommand('movement',payload,form)){
       if(!form.isConnected || location.hash!=='#compras') return;
@@ -838,7 +925,7 @@ function movementCsv(list){
  const rows=list.map(m=>{
   const type={sale:'Venda',purchase:'Compra',opening:'Estoque inicial'}[m.type];
   const status=m.cancelledAt?'Cancelada':m.payment==='A receber'?'Em aberto':'Confirmada';
-  return [m.saleId || m.id,date(m.date),type,status,m.name,m.quantity,m.price,movementTotal(m),m.party,m.payment];
+  return [m.saleId || m.id,date(m.date),type,status,m.name,m.quantity,m.price,movementTotal(m),m.party,m.type==='sale'?salePaymentMethod(m):m.payment];
  });
  return '\uFEFF'+[header,...rows].map(row=>row.map(csvCell).join(';')).join('\r\n');
 }
@@ -848,7 +935,27 @@ function reports(){const sales=db.movements.filter(m=>m.type==='sale'&&!m.cancel
 function animatePage(){if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;for(const element of [content]){if(element.hidden||!element.animate)continue;element.getAnimations().forEach(animation=>animation.cancel());element.animate([{opacity:.35,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:280,easing:'cubic-bezier(.2,.7,.2,1)'});}}
 document.querySelector('#close-modal').onclick=document.querySelector('#cancel-modal').onclick=()=>document.querySelector('#modal').close();
 function render(){if(!authenticated){login();return}document.body.classList.remove('auth-mode');document.querySelector('#auth-root').hidden=true;const page=location.hash.slice(1)||'vendas';document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+page));({painel:panel,produtos:products,vendas:pointOfSale,compras:transaction,historico:movementHistory,relatorios:reports}[page]||pointOfSale)();if(page!==renderedPage){renderedPage=page;animatePage();}}
-document.querySelector('#profile-signout').onclick=async()=>{if(busy)return;const button=document.querySelector('#profile-signout');button.disabled=true;button.textContent='Saindo…';sessionGeneration++;try{await api('logout',{});accountChannel?.postMessage('session-changed');authenticated=false;db={products:[],movements:[]};document.querySelector('#modal').close();location.hash='login';login();toast('Você saiu da sua conta.');}catch(error){toast(error.message)}finally{button.disabled=false;button.textContent='Sair da conta'}};
+document.querySelector('#profile-signout').onclick=async()=>{
+  if(busy)return;
+  if(checkoutDraft?.pending){toast('Verifique a situação da venda pendente antes de sair.');return;}
+  if(checkoutDraft?.items.length && !window.confirm('Sair da conta e descartar a venda em andamento?')) return;
+  const button = document.querySelector('#profile-signout');
+  button.disabled=true;
+  button.textContent='Saindo…';
+  sessionGeneration++;
+  try{
+    await api('logout',{});
+    if(checkoutDraft){checkoutDraft.items.length=0;persistCheckoutDraft(checkoutDraft,db.accountId);}
+    accountChannel?.postMessage('session-changed');
+    authenticated=false;
+    db={products:[],movements:[]};
+    document.querySelector('#modal').close();
+    location.hash='login';
+    login();
+    toast('Você saiu da sua conta.');
+  }catch(error){toast(error.message);}
+  finally{button.disabled=false;button.textContent='Sair da conta';}
+};
 window.addEventListener('beforeunload',event=>{
  if(!authenticated || !(checkoutDraft?.items.length || checkoutDraft?.pending)) return;
  event.preventDefault();

@@ -11,13 +11,14 @@ test('interface sends commands and reuses request ID after connection failure', 
     return elements.get(key);
   };
   const calls = [];
+  const storage = new Map();
   let fail = false;
   let hold = false;
   let finish;
   const context = vm.createContext({
     AbortSignal, Intl, Date, JSON, Number, String, Array, Object, Set, Math, Error, navigator:{onLine:true}, crypto: webcrypto,
     document: { body: { classList: { add() {}, remove() {} } }, querySelector: el, querySelectorAll: () => [] }, location: { hash: '' },
-    window: { addEventListener() {} }, setTimeout: () => 1, clearTimeout() {},
+    window: { addEventListener() {}, sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)} }, setTimeout: () => 1, clearTimeout() {},
     fetch: async (url, options) => {
       if (url === '/api/command') {
         calls.push(JSON.parse(options.body));
@@ -41,6 +42,7 @@ test('interface sends commands and reuses request ID after connection failure', 
   vm.runInContext('sessionGeneration++',context);
   finish(Response.json({products:[{id:'previous-account-product'}],movements:[]}));
   assert.equal(await stale,false);
+  hold=false;
   assert.equal(vm.runInContext('db.products.length',context),0,'response from prior account must never replace current data');
   el('#transaction-form').elements={mode:{value:'unit',querySelector:()=>({disabled:false})},quantity:{value:'3'}};
   vm.runInContext("db.products=[{id:'pack-product',name:'Bebida',code:'001234',active:true,stock:24,pack_size:6,cost:6.666667,price:8,pack_price:40}];transaction('purchase')",context);
@@ -66,6 +68,11 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.equal(prevented,true);
   assert.equal(el('#transaction-product').value,'pack-product');
   assert.equal(el('#transaction-entry').open,true);
+  vm.runInContext('db.products[0].pack_size=12',context);
+  await el('#transaction-form').onsubmit({preventDefault(){}});
+  assert.match(el('#transaction-error').textContent,/embalagem mudou/);
+  assert.equal(calls.length,3,'restock must not submit a changed pack size');
+  vm.runInContext('db.products[0].pack_size=6',context);
   el('#cancel-transaction').onclick();
   assert.equal(el('#transaction-entry').open,false);
   vm.runInContext("showReceipt({name:'Bebida',party:'<Cliente>',payment:'Pix',quantity:2,price:8,date:new Date()})",context);
@@ -96,12 +103,13 @@ test('interface sends commands and reuses request ID after connection failure', 
   el('#pos-cart').onclick({target:{closest:()=>({dataset:{remove:'0'}})}});
   assert.equal(vm.runInContext('checkoutDraft.suspendedId',context),'','a new sale must not consume the now-empty resumed pre-sale');
   vm.runInContext(`db.movements=[
-    {saleId:'sale-1',name:'Bebida',party:'Ana',quantity:2,price:8,date:new Date()},
-    {saleId:'sale-1',name:'Água',party:'Ana',quantity:1,price:3,date:new Date()}
+    {saleId:'sale-1',name:'Bebida',type:'sale',payment:'Pix',party:'Ana',quantity:2,price:8,date:new Date()},
+    {saleId:'sale-1',name:'Água',type:'sale',payment:'Pix',party:'Ana',quantity:1,price:3,date:new Date()}
   ];db.payments=[{sale_id:'sale-1',method:'Dinheiro',amount:5,received_at:new Date()},{sale_id:'sale-1',method:'Pix',amount:14,received_at:new Date()}];showReceipt(db.movements[0]);`,context);
   assert.match(el('#receipt-details').innerHTML,/Água/);
   assert.match(el('#receipt-details').innerHTML,/19,00/);
   assert.match(el('#receipt-details').innerHTML,/Pagamento: Dinheiro \+ Pix/);
+  assert.match(vm.runInContext('movementTable(db.movements)',context),/Dinheiro \+ Pix/);
   assert.equal(vm.runInContext('groupedMovements(db.movements).length',context),1);
   vm.runInContext("db.suspended=[{id:'bad-shape',payload:{}},{id:'bad-line',payload:{items:[null]},created_at:new Date()}];suspendedSalesModal({items:[]})",context);
   assert.doesNotMatch(el('#modal-fields').innerHTML,/bad-shape/);
@@ -117,4 +125,17 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.match(csv,/"Referência"/);
   assert.match(csv,/"venda-1".*"Em aberto"/);
   assert.doesNotMatch(vm.runInContext("stockBreakdown({stock:24,pack_size:12,pack_name:'<img src=x>'})",context),/<img/);
+  vm.runInContext("db.accountId='store-1';db.products[0].stock=30;pointOfSale()",context);
+  el('#pos-results').onclick({target:{closest:()=>({dataset:{product:'pack-product',mode:'pack'}})}});
+  assert.match(el('#pos-cart').innerHTML,/Caixa · 6 un/);
+  vm.runInContext('checkoutDraft=undefined;pointOfSale()',context);
+  assert.match(el('#pos-cart').innerHTML,/Caixa · 6 un/);
+  assert.match(el('#pos-feedback').textContent,/Venda recuperada/);
+  vm.runInContext('db.products[0].pack_size=12',context);
+  el('#pos-results').onclick({target:{closest:()=>({dataset:{product:'pack-product',mode:'pack'}})}});
+  assert.match(el('#pos-feedback').textContent,/embalagem .* mudou/);
+  assert.match(el('#pos-cart').innerHTML,/Caixa · 6 un/);
+  vm.runInContext("db.accountId='store-2';checkoutDraft=undefined;pointOfSale()",context);
+  assert.match(el('#pos-cart').innerHTML,/Nenhum item adicionado/);
+  assert.equal(storage.size,0,'switching accounts must not restore another account’s cart');
 });

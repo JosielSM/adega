@@ -3,7 +3,7 @@ import { posix } from 'node:path';
 
 const publicFiles = [
   '_headers',
-  'index.html', 'styles.css', 'auth.css', 'app.js', 'auth.js', 'visual.js',
+  'index.html', 'styles.css', 'auth.css', 'app.js', 'cash-ui.js', 'auth.js', 'visual.js',
   'manifest.webmanifest', 'sw.js', 'offline.html', 'pwa.js', 'navigation.js',
   'profile.js', 'sync.js', 'catalog.html', 'catalog.css', 'catalog.js',
   'catalog-settings.js', 'cart.js', 'no-zoom.js', 'controls.js', 'controls.css',

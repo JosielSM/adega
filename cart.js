@@ -20,7 +20,7 @@ export function reconcileCart(cart,products) {
   for(const [id,item] of cart) {
     const current=products.find(product=>product.id===id);
     if(!current){cart.delete(id);changed=true;}
-    else {if(Number(current.price)!==Number(item.price))changed=true;cart.set(id,{...current,quantity:item.quantity});}
+    else {if(!sameCatalogOffer(current,item))changed=true;cart.set(id,{...current,quantity:item.quantity});}
   }
   const used=new Map();
   for(const [id,item] of cart){
@@ -31,6 +31,9 @@ export function reconcileCart(cart,products) {
     if(!count)cart.delete(id);else{cart.set(id,{...item,quantity:count});used.set(key,(used.get(key)||0)+count*factor);}
   }
   return changed;
+}
+export function sameCatalogOffer(a,b) {
+  return Number(a.price)===Number(b.price) && a.name===b.name && (a.units ?? 1)===(b.units ?? 1);
 }
 export function catalogVariants(products){
  return products.flatMap(p=>{

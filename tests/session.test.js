@@ -23,9 +23,12 @@ test('returning after access-cookie expiration restores the session using the re
  const response=await worker.fetch(req('state','adega_refresh=old-refresh'),env);
  assert.equal(response.status,200);assert.equal(calls.length,2);assert.match(response.headers.get('set-cookie'),/adega_refresh=rotated-refresh/);
 });
-test('signup, email confirmation and OAuth preserve renewal without granting recovery access',async t=>{
+test('signup and browser-bound callbacks preserve renewal without granting recovery access',async t=>{
  t.mock.method(globalThis,'fetch',async()=>Response.json(pair));
- const flows=[req('auth/signup','',{email:'new@example.com',password:'Abcdefg1!'}),req('auth/confirm?token_hash=valid&type=signup'),req('auth/callback?code=valid','adega_pkce=proof; adega_pkce_kind=google')];
+ const flows=[
+  req('auth/signup','',{email:'new@example.com',password:'Abcdefg1!'}),
+  ...['signup','google'].map(kind=>req('auth/callback?code=valid','adega_pkce=proof; adega_pkce_kind='+kind))
+ ];
  for(const request of flows){
   const response=await worker.fetch(request,env);
   assert.ok([200,303].includes(response.status));
@@ -34,6 +37,20 @@ test('signup, email confirmation and OAuth preserve renewal without granting rec
  const recovery=await worker.fetch(req('auth/confirm?token_hash=valid&type=recovery'),env);
  assert.ok(recovery.headers.getSetCookie().some(c=>c.startsWith('adega_recovery_refresh=rotated-refresh;')));
  assert.ok(!recovery.headers.getSetCookie().some(c=>c.startsWith('adega_refresh=')));
+});
+test('direct email confirmation requires explicit sign-in and preserves the existing account cookies',async t=>{
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  assert.match(url,/\/auth\/v1\/verify$/);
+  assert.equal(options.headers.Authorization,undefined);
+  return Response.json(pair);
+ });
+ for(const type of ['signup','email']){
+  const response=await worker.fetch(req('auth/confirm?token_hash=valid&type='+type,'adega_session=previous-account'),env);
+  assert.equal(response.status,303);
+  assert.equal(response.headers.get('location'),'https://adega.example/?confirmed=1#login');
+  assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+  assert.equal(response.headers.get('set-cookie'),null);
+ }
 });
 test('refresh happens before token expiry without exposing expired tokens to database',async t=>{
  const old=jwt(Math.floor(Date.now()/1000)+30);
