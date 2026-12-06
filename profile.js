@@ -12,10 +12,9 @@
     document.querySelector('#account-email').textContent = data?.email || 'Carregando conta…';
     document.querySelector('#account-name').textContent = data?.companyName || 'Minha distribuidora';
     document.querySelector('#profile-initial').textContent = (data?.companyName || data?.email || 'A').slice(0,1).toUpperCase();
-    const name = data?.companyName || 'Distribuidora';
-    const logo = data?.logo || 'assets/logo.svg';
-    document.querySelector('#company-brand-name').textContent = name;
-    document.querySelector('#company-brand-logo').src = logo;
+    const name = data?.companyName || defaultCompanyIdentity.name;
+    const logo = data?.logo || defaultCompanyIdentity.logo;
+    companyIdentity = {name,logo};
     const checkoutBrand = document.querySelector('#pos-brand-name');
     const checkoutLogo = document.querySelector('#pos-brand-logo');
     if(checkoutBrand) checkoutBrand.textContent = name;

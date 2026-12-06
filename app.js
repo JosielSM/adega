@@ -2,6 +2,8 @@
 const money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=s=>new Date(s).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
+const defaultCompanyIdentity = {name:'Distribuidora',logo:'assets/logo.svg'};
+let companyIdentity = defaultCompanyIdentity;
 let db={products:[],movements:[]};
 let authenticated=false;
 let busy=false;
@@ -147,7 +149,7 @@ function saleLines(sale){
   return sale.saleId?db.movements.filter(line=>line.saleId===sale.saleId):[sale];
 }
 function showReceipt(sale){
-  const company = document.querySelector('#company-brand-name').textContent || 'Distribuidora';
+  const company = companyIdentity.name;
   const lines = saleLines(sale);
   const total = lines.reduce((sum,line)=>sum+Math.round(movementTotal(line)*100),0)/100;
   const payments = receivedFor(sale.saleId);
@@ -324,8 +326,7 @@ function pointOfSale(){
   const draft = checkoutDraft ??= {items:[],party:'',customerId:'',payment:'Pix',tender:'',suspendedId:'',pending:null};
   const customerOptions = ()=>'<option value="">Digitar nome</option>'+(db.customers || []).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}${c.phone?' · '+esc(c.phone):''}</option>`).join('');
   let displayedCustomers = customerOptions();
-const brandName = document.querySelector('#company-brand-name').textContent || 'Distribuidora';
-  const brandLogo = document.querySelector('#company-brand-logo').src || 'assets/logo.svg';
+  const {name:brandName, logo:brandLogo} = companyIdentity;
   content.innerHTML = `<form id="pos-checkout" class="pos-terminal" aria-label="Vendas">
     <div class="pos-workspace">
       <div class="pos-brand">
