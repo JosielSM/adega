@@ -4,6 +4,73 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
 
+test('POS opens category searches in a dialog and keeps exact scans direct', async () => {
+  const elements = new Map();
+  const el = selector => {
+    if(!elements.has(selector)) elements.set(selector,{
+      value:'',innerHTML:'',textContent:'',focus(){},select(){},contains(){return false;},
+      showModal(){this.open=true;},close(){this.open=false;this.onclose?.();}
+    });
+    return elements.get(selector);
+  };
+  const products = [
+    {id:'lager',name:'Lager 350 ml',category:'Cervejas',code:'001234',stock:30,price:5,active:true},
+    {id:'ipa',name:'IPA 600 ml',category:'Cervejas',brand:'Serra',stock:9,price:18,active:true},
+    {id:'wine',name:'Merlot',category:'Vinhos',code:'009876',stock:4,price:42,active:true},
+    {id:'water',name:'Natural 500 ml',category:'Águas',stock:0,price:3,active:true},
+    {id:'hidden',name:'Cerveja inativa',category:'Cervejas',stock:5,price:24,active:false},
+  ];
+  const context = vm.createContext({
+    AbortSignal, document:{body:{classList:{add(){},remove(){}}},querySelector:el,querySelectorAll:()=>[]},
+    location:{hash:'#vendas'}, window:{addEventListener(){}}, navigator:{onLine:true},
+    fetch:async()=>Response.json({products,movements:[]})
+  });
+  vm.runInContext(await readFile(new URL('../app.js',import.meta.url),'utf8'),context);
+  await new Promise(resolve=>setImmediate(resolve));
+  const search = el('#pos-search');
+  const picker = el('#pos-product-picker');
+  const results = el('#pos-picker-results');
+  const enter = value=>{
+    search.value=value;
+    search.oninput();
+    search.onkeydown({key:'Enter',preventDefault(){}});
+  };
+  search.value='cerveja';
+  search.oninput();
+  assert.equal(el('#pos-category-suggestion').textContent,'Ver categoria: Cervejas');
+  assert.notEqual(picker.open,true);
+  enter('CERVEJA');
+  assert.equal(picker.open,true);
+  assert.equal(el('#pos-picker-title').textContent,'Cervejas');
+  assert.match(results.innerHTML,/Lager 350 ml/);
+  assert.match(results.innerHTML,/IPA 600 ml/);
+  assert.doesNotMatch(results.innerHTML,/Merlot|inativa/);
+  assert.match(el('#pos-cart').innerHTML,/Nenhum item adicionado/);
+  el('#pos-picker-search').value='serra';
+  el('#pos-picker-search').oninput();
+  assert.match(results.innerHTML,/IPA 600 ml/);
+  assert.doesNotMatch(results.innerHTML,/Lager/);
+  results.onclick({target:{closest:()=>({dataset:{product:'ipa',mode:'unit'}})}});
+  assert.equal(picker.open,false);
+  assert.match(el('#pos-cart').innerHTML,/IPA 600 ml/);
+  enter('001234');
+  assert.match(el('#pos-cart').innerHTML,/Lager 350 ml/);
+  assert.equal(picker.open,false);
+  enter('agua');
+  assert.equal(picker.open,true);
+  assert.equal(el('#pos-picker-title').textContent,'Águas');
+  assert.match(results.innerHTML,/Natural 500 ml" disabled/);
+  el('#pos-picker-close').onclick();
+  search.value='';
+  el('#pos-browse').onclick();
+  assert.equal(picker.open,true);
+  assert.match(el('#pos-picker-category').innerHTML,/Todas as categorias/);
+  el('#pos-picker-category').value='vinhos';
+  el('#pos-picker-category').onchange();
+  assert.match(results.innerHTML,/Merlot/);
+  assert.doesNotMatch(results.innerHTML,/Lager/);
+});
+
 test('interface sends commands and reuses request ID after connection failure', async () => {
   const elements = new Map();
   const el = key => {

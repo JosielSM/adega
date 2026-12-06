@@ -441,13 +441,14 @@ function pointOfSale(){
     </div>
     <div class="pos-console">
       <div class="pos-lookup" id="pos-lookup">
-        <label for="pos-search">Código de barras ou nome</label>
+        <label for="pos-search">Código de barras, nome ou categoria</label>
         <div class="pos-lookup-controls">
           <input id="pos-search" type="search" autocomplete="off" aria-keyshortcuts="F2" placeholder="Escaneie ou digite para buscar">
-          <button class="secondary" id="pos-browse" type="button" aria-expanded="false" aria-controls="pos-catalog-panel">Buscar produtos</button>
+          <button class="secondary" id="pos-browse" type="button" aria-haspopup="dialog" aria-controls="pos-product-picker">Buscar produtos</button>
         </div>
         <div class="pos-catalog-panel" id="pos-catalog-panel" hidden>
           <p id="pos-search-status" role="status"></p>
+          <button class="secondary" id="pos-category-suggestion" type="button" aria-haspopup="dialog" aria-controls="pos-product-picker" hidden></button>
           <div id="pos-results" class="table-wrap" tabindex="0" aria-label="Resultados da busca de produtos"></div>
         </div>
       </div>
@@ -477,7 +478,19 @@ function pointOfSale(){
         </div>
       </div>
     </div>
-  </form>`;
+  </form>
+  <dialog id="pos-product-picker" class="pos-product-picker" aria-labelledby="pos-picker-title">
+    <div class="pos-picker-heading">
+      <h2 id="pos-picker-title">Buscar produtos</h2>
+      <button class="icon-button" id="pos-picker-close" type="button" aria-label="Fechar busca de produtos">×</button>
+    </div>
+    <div class="pos-picker-filters">
+      <label>Buscar produto<input id="pos-picker-search" type="search" autocomplete="off" placeholder="Nome, marca ou código"></label>
+      <label>Categoria<select id="pos-picker-category"></select></label>
+    </div>
+    <p id="pos-picker-status" role="status"></p>
+    <div id="pos-picker-results" class="table-wrap" tabindex="0" aria-label="Produtos encontrados"></div>
+  </dialog>`;
 
   const find = selector=>document.querySelector(selector);
   const search = find('#pos-search');
@@ -486,6 +499,12 @@ function pointOfSale(){
   const lookup = find('#pos-lookup');
   const catalogPanel = find('#pos-catalog-panel');
   const browse = find('#pos-browse');
+  const categorySuggestion = find('#pos-category-suggestion');
+  const picker = find('#pos-product-picker');
+  const pickerSearch = find('#pos-picker-search');
+  const pickerCategory = find('#pos-picker-category');
+  const pickerStatus = find('#pos-picker-status');
+  const pickerResults = find('#pos-picker-results');
   const cart = find('#pos-cart');
   const feedback = find('#pos-feedback');
   const items = draft.items;
@@ -588,34 +607,80 @@ function pointOfSale(){
 
   function setLookupOpen(open){
     catalogPanel.hidden = !open;
-    browse.setAttribute('aria-expanded', String(open));
   }
-  browse.onclick = ()=>{
-    if(!catalogPanel.hidden){setLookupOpen(false);return;}
-    paintResults();
-    setLookupOpen(true);
-  };
   lookup.onfocusout = event=>{
     if(event.relatedTarget && !lookup.contains(event.relatedTarget)) setLookupOpen(false);
   };
 
-  function matches(){
-    const term = normalized((search.value || '').trim());
+  function productCategories(){
+    const options = new Map();
+    for(const product of activeProducts()){
+      const label = String(product.category ?? '').trim();
+      const key = normalized(label);
+      if(label && !options.has(key)) options.set(key,label);
+    }
+    return options;
+  }
+  function matchingCategory(query){
+    if(!query || /^\d+$/.test(query)) return '';
+    const options = productCategories();
+    if(options.has(query)) return query;
+    const singular = value=>value.replace(/s$/,'');
+    const candidates = [...options.keys()].filter(key=>singular(key)===singular(query));
+    return candidates.length===1?candidates[0]:'';
+  }
+  function matches(term){
     return activeProducts().filter(product=>[product.name,product.code,product.brand].some(value=>normalized(value).includes(term)));
   }
-  function paintResults(){
-    const products = matches();
-    const visible = products.slice(0,40);
-    find('#pos-search-status').textContent = !products.length?'Nenhum produto encontrado.':
-      products.length>visible.length?`${products.length} produtos. Refine a busca para ver mais.`:'';
-    results.innerHTML = visible.length?`<table><thead><tr><th>Produto</th><th>Estoque</th><th>Preço</th><th>Adicionar</th></tr></thead>
-      <tbody>${visible.map(product=>`<tr>
-        <td><strong>${esc(product.name)}</strong><small>${esc(product.code || '')}</small></td>
-        <td>${product.stock} un.</td><td>${money(product.price)}</td>
-        <td><button type="button" class="secondary small" data-product="${esc(product.id)}" data-mode="unit" aria-label="Adicionar unidade de ${esc(product.name)}">Unidade</button>
-        ${product.pack_size>1 && product.pack_price?`<button type="button" class="secondary small" data-product="${esc(product.id)}" data-mode="pack" aria-label="Adicionar embalagem de ${esc(product.name)}">${esc(product.pack_name || 'Caixa')} · ${money(product.pack_price)}</button>`:''}</td>
+  function resultTable(products){
+    return products.length?`<table><thead><tr><th scope="col">Produto</th><th scope="col">Estoque</th><th scope="col">Preço unit.</th><th scope="col">Adicionar</th></tr></thead>
+      <tbody>${products.map(product=>`<tr>
+        <td><strong>${esc(product.name)}</strong><small>${[product.brand,product.code].filter(Boolean).map(esc).join(' · ')}</small></td>
+        <td>${esc(product.stock)} un.</td><td>${money(product.price)}</td>
+        <td><button type="button" class="secondary small" data-product="${esc(product.id)}" data-mode="unit" aria-label="Adicionar unidade de ${esc(product.name)}"${product.stock<1?' disabled':''}>Unidade</button>
+        ${product.pack_size>1 && product.pack_price?`<button type="button" class="secondary small" data-product="${esc(product.id)}" data-mode="pack" aria-label="Adicionar embalagem de ${esc(product.name)}"${product.stock<product.pack_size?' disabled':''}>${esc(product.pack_name || 'Caixa')} · ${money(product.pack_price)}</button>`:''}</td>
       </tr>`).join('')}</tbody></table>`:'';
   }
+  function paintResults(){
+    const term = normalized((search.value || '').trim());
+    const category = matchingCategory(term);
+    const products = matches(term);
+    const visible = products.slice(0,40);
+    categorySuggestion.hidden = !category;
+    categorySuggestion.textContent = category?'Ver categoria: '+productCategories().get(category):'';
+    find('#pos-search-status').textContent = !category && !products.length?'Nenhum produto encontrado.':
+      products.length>visible.length?`${products.length} produtos. Refine a busca para ver mais.`:'';
+    results.innerHTML = resultTable(visible);
+  }
+  function paintPicker(){
+    const category = pickerCategory.value;
+    const products = matches(normalized(pickerSearch.value.trim()))
+      .filter(product=>!category || normalized(String(product.category ?? '').trim())===category)
+      .sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+    find('#pos-picker-title').textContent = productCategories().get(category) || 'Buscar produtos';
+    pickerStatus.textContent = products.length
+      ? (products.length===1?'1 produto':`${products.length} produtos`)
+      : 'Nenhum produto encontrado. Tente outro nome ou categoria.';
+    pickerResults.innerHTML = resultTable(products);
+    pickerResults.scrollTop = 0;
+  }
+  function openProductPicker(category){
+    if(picker.open || busy) return;
+    const options = [...productCategories()].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR'));
+    pickerCategory.innerHTML = '<option value="">Todas as categorias</option>'+
+      options.map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join('');
+    pickerCategory.value = category;
+    pickerSearch.value = category?'':(search.value || '').trim();
+    setLookupOpen(false);
+    paintPicker();
+    picker.showModal();
+    pickerSearch.focus();
+  }
+  const openCurrentCategory = ()=>openProductPicker(matchingCategory(normalized((search.value || '').trim())));
+  browse.onclick = categorySuggestion.onclick = openCurrentCategory;
+  find('#pos-picker-close').onclick = ()=>picker.close();
+  picker.onclose = ()=>{search.focus();search.select?.();};
+  pickerSearch.oninput = pickerCategory.onchange = paintPicker;
   function paintCart(){
     const removed=draft.removedItems.map(recoverNoteLine).filter(Boolean);
     cart.innerHTML = items.length || removed.length?`<table><thead><tr><th scope="col">Produto</th><th scope="col">Qtd.</th><th scope="col">Preço unit.</th><th scope="col">Subtotal</th><th scope="col">Ação</th></tr></thead>
@@ -669,23 +734,26 @@ function pointOfSale(){
     return true;
   }
   function addProduct(product,mode){
-    if(!product || busy || draft.pending) return;
+    if(!product || busy || draft.pending) return false;
     feedback.textContent = '';
     let item = items.find(line=>line.id===product.id && line.mode===mode);
     const existing = Boolean(item);
     const price = Number(mode==='pack'?product.pack_price:product.price);
-    if(!(price>0)){feedback.textContent='Confira o preço cadastrado do produto.';return;}
-    if(!existing && items.length>=100){feedback.textContent='A venda pode ter até 100 linhas.';return;}
+    if(!(price>0)){feedback.textContent='Confira o preço cadastrado do produto.';return false;}
+    if(!existing && items.length>=100){feedback.textContent='A venda pode ter até 100 linhas.';return false;}
     item ??= {id:product.id,mode,name:product.name,label:mode==='pack'?product.pack_name || 'Caixa':'Unidade',packSize:mode==='pack'?Number(product.pack_size):1,price,quantity:0};
-    if(setQuantity(item,item.quantity+1)){
-      if(!existing) items.push(item);
-      storeDraft();
-      paintCart();
-      cart.scrollTop = cart.scrollHeight;
-      search.value = '';
-      setLookupOpen(false);
-    } else search.select?.();
-    search.focus();
+    if(!setQuantity(item,item.quantity+1)){
+      if(!picker.open){search.focus();search.select?.();}
+      return false;
+    }
+    if(!existing) items.push(item);
+    storeDraft();
+    paintCart();
+    cart.scrollTop = cart.scrollHeight;
+    search.value = '';
+    setLookupOpen(false);
+    if(!picker.open) search.focus();
+    return true;
   }
   search.oninput = ()=>{
     paintResults();
@@ -696,9 +764,11 @@ function pointOfSale(){
     event.preventDefault();
     const term = normalized(search.value.trim());
     if(!term) return;
-    const found = matches();
+    const found = matches(term);
     const code = found.filter(product=>normalized(product.code)===term);
+    const category = matchingCategory(term);
     if(code.length===1) addProduct(code[0],'unit');
+    else if(category && !code.length) openProductPicker(category);
     else if(found.length===1 && !/^[0-9]+$/.test(term)) addProduct(found[0],'unit');
     else {
       paintResults();
@@ -709,9 +779,15 @@ function pointOfSale(){
       search.select?.();
     }
   };
-  results.onclick = event=>{
+  results.onclick = pickerResults.onclick = event=>{
     const button = event.target.closest('[data-product]');
-    if(button) addProduct(activeProducts().find(p=>p.id===button.dataset.product),button.dataset.mode);
+    if(!button) return;
+    const product = activeProducts().find(p=>p.id===button.dataset.product);
+    const added = addProduct(product,button.dataset.mode);
+    if(picker.open){
+      if(added) picker.close();
+      else pickerStatus.textContent = feedback.textContent || 'Não foi possível adicionar o produto. Verifique a venda e tente novamente.';
+    }
   };
   function commitCartQuantity(input){
     const item = items[input.dataset.quantity];
