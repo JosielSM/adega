@@ -13,17 +13,23 @@ let restockProductId=null;
 let checkoutDraft;
 let sessionGeneration=0;
 const checkoutStorageKey = 'adega.checkout.v1';
+const emptyCheckoutDraft = ()=>({items:[],removedItems:[],party:'',customerId:'',payment:'Pix',tender:'',suspendedId:'',suspendedVersion:null,pending:null});
+const hasCheckoutDraft = draft=>Boolean(draft && (draft.items.length || draft.removedItems?.length || draft.suspendedId || draft.pending));
+const noteLine = item=>({id:item.id,mode:item.mode,quantity:item.quantity,price:item.price,name:item.name,packLabel:item.label,...(item.mode==='pack'?{packSize:item.packSize}:{})});
 function loadCheckoutDraft(){
   if(!db.accountId) return;
   try {
     const stored = JSON.parse(window.sessionStorage.getItem(checkoutStorageKey) || 'null');
     const draft = stored?.draft;
     if(stored?.accountId===db.accountId && Array.isArray(draft?.items) && draft.items.every(item=>
-      item && Number.isSafeInteger(item.quantity) && item.quantity>0 && Number.isFinite(item.price) && item.price>0 &&
+      item && Number.isSafeInteger(item.quantity) && item.quantity>0 && Number.isFinite(item.price) && item.price>=0 &&
       (item.mode==='unit' || (item.mode==='pack' && Number.isSafeInteger(item.packSize) && item.packSize>=2))
     )){
       const pending = draft.pending;
-      if(!pending || (typeof pending.command?.requestId==='string' && pending.command.signature===JSON.stringify({action:'checkout',payload:pending.payload}))) return draft;
+      const action = pending?.action ?? 'checkout';
+      if(!pending || (['checkout','save_open_note'].includes(action) && typeof pending.command?.requestId==='string' && pending.command.signature===JSON.stringify({action,payload:pending.payload}))){
+        return {...emptyCheckoutDraft(),...draft,pending:pending?{...pending,action}:null};
+      }
     }
     if(stored) window.sessionStorage.removeItem(checkoutStorageKey);
   } catch { /* The cart still works if storage is unavailable. */ }
@@ -31,7 +37,7 @@ function loadCheckoutDraft(){
 function persistCheckoutDraft(draft,accountId){
   if(!accountId || accountId!==db.accountId || draft!==checkoutDraft) return;
   try {
-    if(draft.items.length || draft.pending) window.sessionStorage.setItem(checkoutStorageKey,JSON.stringify({accountId,draft}));
+    if(hasCheckoutDraft(draft)) window.sessionStorage.setItem(checkoutStorageKey,JSON.stringify({accountId,draft}));
     else window.sessionStorage.removeItem(checkoutStorageKey);
   } catch { /* A storage failure must not interrupt checkout. */ }
 }
@@ -70,7 +76,7 @@ async function saveCommand(action,payload,source){
     delete source.adegaCommand;
     return true;
   }catch(error){
-    if(action==='checkout' && error.status===400) delete source.adegaCommand;
+    if(['checkout','save_open_note'].includes(action) && [400,409].includes(error.status)) delete source.adegaCommand;
     source.adegaError = error.message;
     toast(error.message);return false;
   }
@@ -213,26 +219,76 @@ function showReceipt(sale){
 }
 
 
+function customers(){
+  const registered = db.customers || [];
+  const nameById = new Map(registered.map(customer=>[customer.id,customer.name]));
+  const notes = (db.suspended || []).filter(note=>typeof note?.id==='string' && Array.isArray(note.payload?.items)).map(note=>{
+    const {party,customerId,items} = note.payload;
+    const knownTotal = items.every(item=>Number.isSafeInteger(item?.quantity) && item.quantity>0 && Number.isFinite(item.price) && item.price>0);
+    const total = knownTotal?items.reduce((sum,item)=>sum+item.quantity*Math.round(item.price*100),0)/100:null;
+    const name = typeof party==='string'?party.trim():'';
+    return {id:note.id,name:name || nameById.get(customerId) || 'Balcão',lines:items.length,total,updated:note.updated_at || note.created_at};
+  }).sort((a,b)=>new Date(b.updated)-new Date(a.updated));
+  content.innerHTML = `<div class="customers-page">
+    ${heading('Clientes','Consulte e edite as notas em aberto de cada cliente.',`<div class="actions">
+      <button id="customer-receivables" class="secondary" type="button">Recebimentos</button>
+      <button id="customer-register" type="button">Cadastrar cliente</button>
+    </div>`)}
+    <div class="card" aria-labelledby="open-notes-title">
+      <div class="card-head"><h2 id="open-notes-title">Notas em aberto</h2></div>
+      <div class="toolbar"><label class="customers-search">Buscar por cliente ou número da nota<input id="customer-note-search" type="search" autocomplete="off"></label></div>
+      <div id="customer-note-results"></div>
+    </div>
+    <div class="card" aria-labelledby="customer-directory-title">
+      <div class="card-head"><h2 id="customer-directory-title">Clientes cadastrados</h2></div>
+      ${registered.length?`<div class="table-wrap"><table aria-labelledby="customer-directory-title"><thead><tr><th scope="col">Nome</th><th scope="col">Telefone</th></tr></thead><tbody>
+        ${registered.map(customer=>`<tr><td class="product-name">${esc(customer.name)}</td><td>${esc(customer.phone || '—')}</td></tr>`).join('')}
+      </tbody></table></div>`:'<p class="customers-empty">Nenhum cliente cadastrado.</p>'}
+    </div>
+  </div>`;
+  const search = content.querySelector('#customer-note-search');
+  const results = content.querySelector('#customer-note-results');
+  const normalized = value=>value.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
+  const paint = ()=>{
+    const term = normalized(search.value.trim());
+    const matches = notes.filter(note=>normalized(note.name).includes(term) || note.id.toLowerCase().includes(term));
+    results.innerHTML = matches.length?`<div class="table-wrap"><table aria-labelledby="open-notes-title"><thead><tr>
+      <th scope="col">Nota</th><th scope="col">Cliente</th><th scope="col">Última alteração</th><th scope="col">Itens</th><th scope="col">Total</th><th scope="col">Ações</th>
+    </tr></thead><tbody>${matches.map(note=>`<tr>
+      <td>${esc(note.id.slice(0,8))}</td><td class="product-name">${esc(note.name)}</td><td>${note.updated?date(note.updated):'—'}</td><td>${note.lines}</td><td><strong>${note.total===null?'—':money(note.total)}</strong></td>
+      <td><button class="secondary small" type="button" aria-label="Editar nota de ${esc(note.name)}" data-edit-note="${esc(note.id)}">Editar nota</button></td>
+    </tr>`).join('')}</tbody></table></div>`:`<p class="customers-empty" role="status">${term?'Nenhuma nota encontrada para esta busca.':'Nenhuma nota em aberto.'}</p>`;
+  };
+  search.oninput = paint;
+  results.onclick = event=>{
+    const button = event.target.closest('[data-edit-note]');
+    if(button) resumeOpenNote(button.dataset.editNote);
+  };
+  content.querySelector('#customer-register').onclick = customerModal;
+  content.querySelector('#customer-receivables').onclick = receivablesModal;
+  paint();
+}
+
 function customerModal(){
   const modal = document.querySelector('#modal');
   const form = document.querySelector('#modal-form');
-  document.querySelector('#modal-title').textContent = 'Clientes';
+  document.querySelector('#modal-title').textContent = 'Cadastrar cliente';
   const fields = document.querySelector('#modal-fields');
-  fields.innerHTML = `<div class="form-grid">${field('Nome','name','','text','required maxlength="150"')}${field('Telefone (opcional)','phone','','tel','maxlength="30"')}</div>
-    <h3>Clientes cadastrados</h3><ul class="pos-customer-list">${(db.customers || []).map(c=>`<li><strong>${esc(c.name)}</strong> ${esc(c.phone)}</li>`).join('') || '<li>Nenhum cliente cadastrado.</li>'}</ul>`;
-  document.querySelector('#form-error').textContent = '';
+  fields.innerHTML = `<div class="form-grid">${field('Nome','name','','text','required maxlength="150"')}${field('Telefone (opcional)','phone','','tel','maxlength="30"')}</div>`;
+  const error = document.querySelector('#form-error');
+  error.textContent = '';
   const submit = form.querySelector('button[type=submit]');
   submit.hidden = false;
   submit.textContent = 'Cadastrar cliente';
   form.onsubmit = async event=>{
     event.preventDefault();
     const name = form.elements.name.value.trim();
-    if(!name) return;
+    if(!name){error.textContent='Informe o nome do cliente.';form.elements.name.focus();return;}
     if(await saveCommand('customer_save',{name,phone:form.elements.phone.value.trim()},form)){
       modal.close();
       render();
       toast('Cliente cadastrado.');
-    }
+    } else error.textContent=form.adegaError;
   };
   modal.showModal();
 }
@@ -248,7 +304,7 @@ function receivablesModal(){
   const fields = document.querySelector('#modal-fields');
   const shift = (db.cashShifts || []).find(row=>!row.closed_at);
   const pending = groupedMovements([...db.movements].reverse().filter(m=>m.saleId&&m.payment==='A receber'&&!m.cancelledAt));
-  document.querySelector('#modal-title').textContent = 'Vendas em aberto';
+  document.querySelector('#modal-title').textContent = 'Vendas a receber';
   document.querySelector('#form-error').textContent = '';
   const submit = form.querySelector('button[type=submit]');
   submit.hidden = false;
@@ -266,7 +322,7 @@ function receivablesModal(){
     results.innerHTML = rows.length?`<table><thead><tr><th>Selecionar</th><th>Cliente</th><th>Data</th><th>Saldo</th></tr></thead><tbody>${rows.map(m=>`<tr>
       <td><input type="radio" name="ticket" value="${esc(m.saleId)}" aria-label="Venda de ${esc(m.party)}, ${money(outstanding(m))}"></td>
       <td>${esc(m.party)}<small> · ${esc(m.saleId.slice(0,8))}</small></td><td>${date(m.date)}</td><td>${money(outstanding(m))}</td>
-    </tr>`).join('')}</tbody></table>`:'<p>Nenhuma venda em aberto encontrada.</p>';
+    </tr>`).join('')}</tbody></table>`:'<p>Nenhuma venda a receber encontrada.</p>';
   };
   search.oninput = ()=>{paint();form.elements.amount.value='';fields.querySelector('#open-sales-summary').textContent='';};
   results.onchange = event=>{
@@ -277,13 +333,13 @@ function receivablesModal(){
     form.elements.amount.max=amount;
     const sameCustomer=row=>selected.customerId?row.customerId===selected.customerId:!row.customerId && row.party.toLowerCase()===selected.party.toLowerCase();
     const balance=pending.filter(sameCustomer).reduce((sum,row)=>sum+outstanding(row),0);
-    fields.querySelector('#open-sales-summary').textContent='Saldo do cliente nas notas em aberto: '+money(balance);
+    fields.querySelector('#open-sales-summary').textContent='Saldo total a receber deste cliente: '+money(balance);
   };
   paint();
   form.onsubmit = async event=>{
     event.preventDefault();
     const id = fields.querySelector('input[name=ticket]:checked')?.value;
-    if(!id){document.querySelector('#form-error').textContent='Selecione uma venda em aberto.';return;}
+    if(!id){document.querySelector('#form-error').textContent='Selecione uma venda a receber.';return;}
     const amount=form.elements.amount.valueAsNumber;
     if(!Number.isFinite(amount) || amount<=0) return;
     const payment=form.elements.method.value;
@@ -330,54 +386,44 @@ function cashShiftModal(){
     cashEntriesModal(shift);
   };
 }
-function suspendedSalesModal(draft){
-  const sales=(db.suspended || []).filter(sale=>sale && Array.isArray(sale.payload?.items) && sale.payload.items.length);
-  counterModal('Pré-vendas suspensas',`<label>Pré-venda<select name="ticket" required><option value="">${sales.length?'Selecione uma pré-venda':'Nenhuma pré-venda suspensa'}</option>
-    ${sales.map(sale=>`<option value="${esc(sale.id)}">${esc(sale.payload.party || 'Balcão')} · ${date(sale.created_at)} · ${sale.payload.items.length} linhas</option>`).join('')}</select></label>${sales.length?'<button class="danger" id="discard-pre-sale" type="button">Excluir pré-venda selecionada</button>':''}`,
-    'Retomar pré-venda',(form,modal)=>{
-      if(draft.items.length || draft.pending){document.querySelector('#form-error').textContent='Suspenda ou finalize a venda atual antes de retomar outra.';return;}
-      const sale=sales.find(row=>row.id===form.elements.ticket.value);
-      if(!sale) return;
-      const items=sale.payload.items.map(item=>{
-        if(!item || !['unit','pack'].includes(item.mode)) return null;
-        const product=db.products.find(p=>p.id===item.id && p.active);
-        const mode=item.mode==='pack'?'pack':'unit';
-        const price=Number(mode==='pack'?product?.pack_price:product?.price);
-        const quantity=Number(item.quantity);
-        if(!product || !(price>0) || !Number.isSafeInteger(quantity) || quantity<1) return null;
-        const packSize=mode==='pack'?Number(item.packSize ?? product.pack_size):1;
-        if(!Number.isSafeInteger(packSize) || (mode==='pack' && packSize<2)) return null;
-        return {id:product.id,mode,price,quantity,packSize,name:product.name,label:mode==='pack'?(product.pack_name || 'Caixa'):'Unidade'};
-      });
-      if(items.some(item=>!item)){document.querySelector('#form-error').textContent='Um produto da pré-venda está indisponível.';return;}
-      const payment=['Pix','Dinheiro','Cartão de débito','Cartão de crédito','A receber'].includes(sale.payload.payment)?sale.payload.payment:'Pix';
-      const customerId=(db.customers || []).some(c=>c.id===sale.payload.customerId)?sale.payload.customerId:'';
-      Object.assign(draft,{items,party:String(sale.payload.party || ''),customerId,payment,suspendedId:sale.id,tender:'',pending:null});
-      persistCheckoutDraft(draft,db.accountId);
-      modal.close();render();
-    });
-  if(sales.length) document.querySelector('#discard-pre-sale').onclick=async event=>{
-    if(busy) return;
-    const form=document.querySelector('#modal-form');
-    const error=document.querySelector('#form-error');
-    const button=event.currentTarget;
-    const sale=sales.find(row=>row.id===form.elements.ticket.value);
-    if(!sale){error.textContent='Selecione a pré-venda a excluir.';return;}
-    if(draft.suspendedId===sale.id){error.textContent='Essa pré-venda está aberta na tela de vendas.';return;}
-    if(!window.confirm('Excluir a pré-venda selecionada? O estoque continuará igual.')) return;
-    if(await saveCommand('discard_suspended',{id:sale.id},button)){
-      document.querySelector('#modal').close();
-      suspendedSalesModal(draft);
-      toast('Pré-venda excluída.');
-    } else error.textContent=button.adegaError;
-  };
+function recoverNoteLine(line){
+  if(!line || !['unit','pack'].includes(line.mode) || typeof line.id!=='string' || !Number.isSafeInteger(line.quantity) || line.quantity<1) return null;
+  const product=db.products.find(p=>p.id===line.id);
+  const isPack=line.mode==='pack';
+  const price=Number(line.price ?? (isPack?product?.pack_price:product?.price) ?? 0);
+  const packSize=Number(isPack?(line.packSize ?? product?.pack_size ?? 2):1);
+  if(!Number.isFinite(price) || price<0 || !Number.isSafeInteger(packSize) || packSize<(isPack?2:1)) return null;
+  return {id:line.id,mode:line.mode,quantity:line.quantity,price,packSize,name:line.name || product?.name || 'Produto indisponível',label:line.packLabel || line.label || (isPack?(product?.pack_name || 'Caixa'):'Unidade')};
+}
+function resumeOpenNote(id){
+  if(busy) return;
+  const draft=checkoutDraft ?? loadCheckoutDraft();
+  if(draft?.suspendedId!==id){
+    if(hasCheckoutDraft(draft)){
+      toast('Volte a Vendas para salvar, finalizar ou limpar a nota atual.');
+      return;
+    }
+    const note=(db.suspended || []).find(row=>row.id===id);
+    if(!Array.isArray(note?.payload?.items)){toast('Nota em aberto indisponível.');return;}
+    const {items,removedItems,party,payment,customerId}=note.payload;
+    const restoredItems=items.map(recoverNoteLine);
+    if(restoredItems.some(item=>!item)){toast('Esta nota tem itens inválidos. Confira os dados no atendimento.');return;}
+    checkoutDraft={
+      ...emptyCheckoutDraft(),items:restoredItems,removedItems:Array.isArray(removedItems)?removedItems:[],party:String(party || ''),
+      payment:['Pix','Dinheiro','Cartão de débito','Cartão de crédito','A receber'].includes(payment)?payment:'Pix',
+      customerId:(db.customers || []).some(c=>c.id===customerId)?customerId:'',suspendedId:id,suspendedVersion:note.version ?? null
+    };
+  } else checkoutDraft=draft;
+  persistCheckoutDraft(checkoutDraft,db.accountId);
+  if(location.hash==='#vendas') render();
+  else location.hash='vendas';
 }
 
 function pointOfSale(){
   let shift = (db.cashShifts || []).find(row=>!row.closed_at);
   const accountId = db.accountId;
   const recovered = checkoutDraft?null:loadCheckoutDraft();
-  const draft = checkoutDraft ??= recovered || {items:[],party:'',customerId:'',payment:'Pix',tender:'',suspendedId:'',pending:null};
+  const draft = checkoutDraft ??= recovered || emptyCheckoutDraft();
   const storeDraft = ()=>persistCheckoutDraft(draft,accountId);
   const customerOptions = ()=>'<option value="">Digitar nome</option>'+(db.customers || []).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}${c.phone?' · '+esc(c.phone):''}</option>`).join('');
   let displayedCustomers = customerOptions();
@@ -389,7 +435,7 @@ function pointOfSale(){
         <strong id="pos-brand-name">${esc(brandName)}</strong>
       </div>
       <div class="pos-items">
-        <div class="pos-panel-title"><h1>Vendas</h1><span id="pos-count" aria-live="polite">0 itens</span></div>
+        <div class="pos-panel-title"><h1>${draft.suspendedId?'Editar nota em aberto':'Vendas'}</h1><span id="pos-count" aria-live="polite">0 itens</span></div>
         <div id="pos-cart" class="table-wrap" tabindex="0" aria-label="Itens da venda"></div>
       </div>
     </div>
@@ -422,14 +468,12 @@ function pointOfSale(){
         <div class="pos-tools actions" role="group" aria-label="Funções do caixa">
           <button class="secondary" id="pos-shift" type="button">${shift?'Fechar caixa':'Abrir caixa'}</button>
           <button class="secondary" id="pos-new-product" type="button">Cadastrar produto</button>
-          <button class="secondary" id="pos-customers" type="button">Clientes</button>
-          <button class="secondary" id="pos-receivables" type="button">Em aberto</button>
-          <button class="secondary" id="pos-suspended" type="button">Pré-vendas</button>
           <span class="pos-balance" id="pos-balance"${shift?'':' hidden'}>Saldo esperado <strong id="pos-expected">${shift?money(db.cashExpected):''}</strong></span>
         </div>
         <div class="pos-final actions">
-          <button id="pos-suspend" class="secondary" type="button">Suspender</button>
-          <button id="pos-finish" type="submit" aria-keyshortcuts="F9" title="Atalho F9">Finalizar venda e gerar comprovante</button>
+          <button id="pos-clear" class="secondary" type="button" hidden>${draft.suspendedId?'Sair da edição':'Limpar nota'}</button>
+          <button id="pos-save-note" class="secondary" type="button" hidden>Deixar em aberto</button>
+          <button id="pos-finish" type="submit" aria-keyshortcuts="F9" title="Atalho F9" hidden>Finalizar venda</button>
         </div>
       </div>
     </div>
@@ -472,8 +516,6 @@ function pointOfSale(){
     form.elements.customerId.value = draft.customerId;
     form.elements.party.readOnly = Boolean(draft.customerId);
   }
-  find('#pos-customers').onclick = customerModal;
-  find('#pos-receivables').onclick = receivablesModal;
   const normalized = value=>String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
   const activeProducts = ()=>db.products.filter(product=>product.active);
 
@@ -497,15 +539,33 @@ function pointOfSale(){
   };
   find('#pos-new-product').onclick = ()=>productModal(undefined,paintResults);
   find('#pos-shift').onclick=cashShiftModal;
-  find('#pos-suspended').onclick=()=>suspendedSalesModal(draft);
-  find('#pos-suspend').onclick=async event=>{
-    if(busy || draft.pending || !items.length || draft.suspendedId) return;
-    const payload={party:draft.party,customerId:draft.customerId,payment:draft.payment,items};
-    if(await saveCommand('suspend_sale',payload,event.currentTarget)){
-      items.length = 0;
-      storeDraft();
-      checkoutDraft=undefined;
-      render();toast('Pré-venda suspensa. Estoque disponível.');
+  find('#pos-clear').onclick=()=>{
+    if(busy || draft.pending || !hasCheckoutDraft(draft)) return;
+    if(!window.confirm(draft.suspendedId?'Sair da edição e descartar as alterações desde o último salvamento?':'Limpar os produtos desta nota?')) return;
+    const editingNote=Boolean(draft.suspendedId);
+    resetDraft();
+    if(editingNote) location.hash='clientes';
+    else render();
+  };
+  find('#pos-save-note').onclick=async event=>{
+    if(busy || !hasCheckoutDraft(draft) || (draft.pending && draft.pending.action!=='save_open_note')) return;
+    if(!draft.pending){
+      for(const input of cart.querySelectorAll('[data-quantity]')){
+        if(input.valueAsNumber!==items[input.dataset.quantity].quantity && !commitCartQuantity(input)){
+          input.reportValidity();
+          return;
+        }
+      }
+    }
+    const party=draft.pending?.payload.party ?? form.elements.party.value.trim();
+    if(!party){feedback.textContent='Informe o nome do cliente.';form.elements.party.focus();return;}
+    const payload=draft.pending?.payload ?? {
+      party,customerId:draft.customerId || null,payment:draft.payment,items:items.map(noteLine),removedItems:draft.removedItems,
+      ...(draft.suspendedId?{id:draft.suspendedId,version:draft.suspendedVersion}:{})
+    };
+    if(await submitSaleAction('save_open_note',payload,event.currentTarget)){
+      toast('Nota salva em Clientes → Notas em aberto.');
+      if(form.isConnected) render();
     }
   };
   form.onkeydown = event=>{
@@ -519,7 +579,7 @@ function pointOfSale(){
       event.preventDefault();
       const quantities = cart.querySelectorAll('[data-quantity]');
       quantities[quantities.length-1]?.focus();
-    } else if(event.key==='F9'){
+    } else if(event.key==='F9' && items.length && draft.pending?.action!=='save_open_note'){
       event.preventDefault();
       if(event.target.matches('[data-quantity]') && !commitCartQuantity(event.target)) return;
       form.requestSubmit();
@@ -557,12 +617,18 @@ function pointOfSale(){
       </tr>`).join('')}</tbody></table>`:'';
   }
   function paintCart(){
-    cart.innerHTML = items.length?`<table><thead><tr><th scope="col">Produto</th><th scope="col">Qtd.</th><th scope="col">Preço unit.</th><th scope="col">Subtotal</th><th scope="col">Ação</th></tr></thead>
+    const removed=draft.removedItems.map(recoverNoteLine).filter(Boolean);
+    cart.innerHTML = items.length || removed.length?`<table><thead><tr><th scope="col">Produto</th><th scope="col">Qtd.</th><th scope="col">Preço unit.</th><th scope="col">Subtotal</th><th scope="col">Ação</th></tr></thead>
       <tbody>${items.map((item,index)=>`<tr><td><strong>${esc(item.name)}</strong><small>${esc(item.label)}${item.mode==='pack'?` · ${esc(item.packSize)} un.`:''}</small></td>
         <td><input type="number" min="1" step="1" required value="${item.quantity}" data-quantity="${index}" title="F4 para editar a quantidade do último item" aria-label="Quantidade de ${esc(item.name)} em ${esc(item.label)}"></td>
         <td class="pos-unit-price">${money(item.price)}</td>
         <td data-line-total>${money(item.quantity*item.price)}</td>
-        <td><button type="button" class="secondary small" data-remove="${index}" aria-label="Remover ${esc(item.name)} em ${esc(item.label)}">×</button></td></tr>`).join('')}</tbody></table>`:'<p>Nenhum item adicionado.</p>';
+        <td><button type="button" class="secondary small" data-remove="${index}" aria-label="Remover ${esc(item.name)} em ${esc(item.label)}">×</button></td></tr>`).join('')}
+        ${removed.map(item=>`<tr class="pos-removed">
+          <td><del><strong>${esc(item.name)}</strong> · ${esc(item.label)}</del></td><td><del>${item.quantity}</del></td>
+          <td class="pos-unit-price"><del>${money(item.price)}</del></td><td><del>${money(item.quantity*item.price)}</del></td>
+          <td><span>Retirado</span></td>
+        </tr>`).join('')}</tbody></table>`:'<p>Nenhum item adicionado.</p>';
     updateTotal();
   }
   function updateTotal(){
@@ -573,10 +639,18 @@ function pointOfSale(){
     if(form.elements) form.elements.tender.disabled = !cashPayment || busy || Boolean(draft.pending);
     const change=Math.round(Number(draft.tender)*100)-cents;
     find('#pos-change').textContent=cashPayment && draft.tender!=='' && change>=0?money(change/100):'—';
-    find('#pos-suspend').disabled=!items.length || Boolean(draft.pending || draft.suspendedId);
+    const hasNote=hasCheckoutDraft(draft);
+    const clear=find('#pos-clear');
+    clear.hidden=!hasNote || Boolean(draft.pending);
+    const save=find('#pos-save-note');
+    save.hidden=!hasNote;
+    save.disabled=busy || draft.pending?.action==='checkout';
+    save.textContent=draft.pending?.action==='save_open_note'?'Confirmar salvamento':'Deixar em aberto';
     find('#pos-count').textContent = items.reduce((sum,item)=>sum+item.quantity,0)+' itens';
-    find('#pos-finish').disabled = !items.length;
-    find('#pos-finish').textContent = draft.pending?'Confirmar situação da venda':draft.payment==='A receber'?'Salvar nota em aberto':'Finalizar venda e gerar comprovante';
+    const finish=find('#pos-finish');
+    finish.hidden=!hasNote;
+    finish.disabled=busy || !items.length || draft.pending?.action==='save_open_note';
+    finish.textContent=draft.pending?.action==='checkout'?'Confirmar situação da venda':draft.payment==='A receber'?'Finalizar a receber':'Finalizar venda';
   }
   function setQuantity(item, quantity){
     const product = activeProducts().find(p=>p.id===item.id);
@@ -654,8 +728,11 @@ function pointOfSale(){
   cart.onclick = event=>{
     const button = event.target.closest('[data-remove]');
     if(!button || busy || draft.pending) return;
-    items.splice(Number(button.dataset.remove),1);
-    if(!items.length) draft.suspendedId = '';
+    const index=Number(button.dataset.remove);
+    if(!items[index]) return;
+    if(draft.removedItems.length>=200){feedback.textContent='A nota atingiu o limite de 200 linhas retiradas.';return;}
+    draft.removedItems.push(noteLine(items[index]));
+    items.splice(index,1);
     storeDraft();
     feedback.textContent = '';
     paintCart();
@@ -663,13 +740,13 @@ function pointOfSale(){
   };
   form.onsubmit = async event=>{
     event.preventDefault();
-    if(busy || !items.length) return;
+    if(busy || !items.length || (draft.pending && draft.pending.action!=='checkout')) return;
     if(!draft.pending){
       for(const input of cart.querySelectorAll('[data-quantity]')){
         if(!commitCartQuantity(input)){input.reportValidity();return;}
       }
       const revisedPrices = items.map(item=>{
-        const product = db.products.find(p=>p.id===item.id);
+        const product = activeProducts().find(p=>p.id===item.id);
         return Number(item.mode==='pack'?product?.pack_price:product?.price);
       });
       if(revisedPrices.some(price=>!(price>0))){
@@ -688,60 +765,54 @@ function pointOfSale(){
     setLookupOpen(false);
     const party = draft.pending?.payload.party ?? form.elements.party.value.trim();
     if(!party){feedback.textContent='Informe o nome do cliente.';form.elements.party.focus();return;}
-    const payment = form.elements.payment.value;
+    const payment = draft.pending?.payload.payment ?? form.elements.payment.value;
     if(!draft.pending && payment==='Dinheiro' && !shift){feedback.textContent='Abra o caixa antes de vender em dinheiro.';find('#pos-shift').focus();return;}
     const tender=payment==='Dinheiro' && draft.tender?Number(draft.tender):null;
     const total=items.reduce((sum,item)=>sum+item.quantity*Math.round(item.price*100),0)/100;
     if(!draft.pending && payment==='Dinheiro' && (tender===null || !Number.isFinite(tender) || tender<total)){
       feedback.textContent='Informe um valor recebido igual ou superior ao total.';form.elements.tender.focus();return;
     }
-    const payload = draft.pending?.payload ?? {party,payment,tender,suspendedId:draft.suspendedId,customerId:draft.customerId,...(payment==='Dinheiro'?{cashShiftId:shift.id}:{}),items:items.map(({id,mode,quantity,price,packSize})=>({id,mode,quantity,price,...(mode==='pack'?{packSize}:{})}))};
-    if(draft.pending) form.adegaCommand = draft.pending.command;
-    const submission = saveCommand('checkout',payload,form);
-    const command = form.adegaCommand;
-    draft.pending = {payload,command};
-    storeDraft();
-    setCheckoutEditing(false);
-    feedback.textContent = 'Confirmando venda…';
-    const saved = await submission;
-    draft.pending = !saved && form.adegaCommand ? {payload,command} : null;
-    if(saved){
-      items.length = 0;
-      draft.party = '';
-      draft.customerId = '';
-      draft.payment = 'Pix';
-      draft.tender = '';
-      draft.suspendedId = '';
-    }
-    storeDraft();
-    const activeForm = find('#pos-checkout');
-    if(activeForm && activeForm!==form && checkoutDraft===draft){
-      render();
-      return;
-    }
-    if(!form.isConnected) return;
-    setCheckoutEditing(!draft.pending);
-    if(!saved){
-      feedback.textContent = draft.pending
-        ? 'A confirmação foi interrompida. Verifique a situação da mesma venda antes de editar os itens.'
-        : form.adegaError;
-      updateTotal();
-      return;
-    }
-    form.elements.tender.value = '';
-    form.elements.party.value = '';
-    form.elements.party.readOnly = false;
-    form.elements.customerId.value = '';
-    form.elements.payment.value = 'Pix';
-    feedback.textContent = '';
-    paintCart();
-    paintResults();
-    search.focus();
+    const payload = draft.pending?.payload ?? {party,payment,tender,suspendedId:draft.suspendedId,suspendedVersion:draft.suspendedVersion,customerId:draft.customerId,...(payment==='Dinheiro'?{cashShiftId:shift.id}:{}),items:items.map(({id,mode,quantity,price,packSize})=>({id,mode,quantity,price,...(mode==='pack'?{packSize}:{})}))};
+    const command = await submitSaleAction('checkout',payload,form);
+    if(!command) return;
+    if(form.isConnected) render();
     const lines = db.movements.filter(m=>m.saleId===command.requestId);
     if(lines.length) showReceipt(lines[0]);
-    form.adegaRefresh();
-    toast(payment==='A receber'?'Nota em aberto registrada.':'Venda registrada.');
+    toast(payment==='A receber'?'Venda a receber registrada.':'Venda registrada.');
   };
+  function resetDraft(){
+    Object.assign(draft,emptyCheckoutDraft());
+    storeDraft();
+  }
+  async function submitSaleAction(action,payload,source){
+    if(draft.pending) source.adegaCommand=draft.pending.command;
+    const submission=saveCommand(action,payload,source);
+    const command=source.adegaCommand;
+    draft.pending={action,payload,command};
+    storeDraft();
+    const savingNote=action==='save_open_note';
+    setCheckoutEditing(false);
+    updateTotal();
+    feedback.textContent=savingNote?'Salvando nota…':'Confirmando venda…';
+    const saved=await submission;
+    if(checkoutDraft!==draft) return null;
+    if(saved){
+      resetDraft();
+      // Navigation can replace the source form during the request.
+      if(!form.isConnected && find('#pos-checkout')) render();
+      return command;
+    }
+    draft.pending=source.adegaCommand?{action,payload,command}:null;
+    storeDraft();
+    if(form.isConnected){
+      setCheckoutEditing(!draft.pending);
+      updateTotal();
+      feedback.textContent=draft.pending
+        ? (savingNote?'Conexão interrompida. Confirme o salvamento da mesma nota.':'Conexão interrompida. Confirme a situação da mesma venda.')
+        : source.adegaError;
+    } else if(find('#pos-checkout')) render();
+    return null;
+  }
   function setCheckoutEditing(enabled){
     for(const control of form.querySelectorAll('.pos-payment-fields input, select, #pos-cart input, [data-remove]')) control.disabled = !enabled;
     form.elements.tender.disabled = !enabled || draft.payment!=='Dinheiro';
@@ -750,7 +821,7 @@ function pointOfSale(){
   paintCart();
   if(draft.pending){
     setCheckoutEditing(false);
-    feedback.textContent = 'Verifique a situação da venda pendente.';
+    feedback.textContent = draft.pending.action==='save_open_note'?'Confirme o salvamento da nota pendente.':'Verifique a situação da venda pendente.';
   } else if(recovered) feedback.textContent = 'Venda recuperada nesta aba.';
   search.focus();
 }
@@ -934,18 +1005,19 @@ function download(name,data,type){const url=URL.createObjectURL(new Blob([data],
 function reports(){const sales=db.movements.filter(m=>m.type==='sale'&&!m.cancelledAt);const ranking=[...new Set(sales.map(m=>m.productId))].map(id=>({name:db.products.find(p=>p.id===id)?.name||sales.find(m=>m.productId===id).name,total:sales.filter(m=>m.productId===id).reduce((a,m)=>a+m.quantity,0)})).filter(p=>p.total).sort((a,b)=>b.total-a.total).slice(0,5);const days=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);const key=d.toLocaleDateString('pt-BR');return {label:d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}),value:sales.filter(m=>new Date(m.date).toLocaleDateString('pt-BR')===key).reduce((a,m)=>a+movementTotal(m),0)}});const max=Math.max(1,...days.map(d=>d.value));content.innerHTML=heading('Relatórios','Entenda os resultados e planeje os próximos passos.')+stats()+`<div class="grid"><div class="card"><div class="card-head"><div><h2>Vendas nos últimos 7 dias</h2><p>Receita diária em reais</p></div></div><div class="chart"><div class="chart-columns">${days.map(d=>`<div class="chart-column" style="height:${Math.max(1,d.value/max*100)}%" title="${d.label}: ${money(d.value)}"><span>${d.label}</span></div>`).join('')}</div></div></div><div class="card"><div class="card-head"><h2>Bebidas mais vendidas</h2></div>${ranking.length?ranking.map(p=>`<div class="bar-row"><div class="bar-label"><span>${esc(p.name)}</span><b>${p.total} un.</b></div><div class="bar"><span style="width:${p.total/ranking[0].total*100}%"></span></div></div>`).join(''):empty('Registre vendas para visualizar os destaques.')}</div></div><div class="card"><div class="card-head"><div><h2>Exportação de dados</h2><p>Baixe os registros exibidos pelo sistema em JSON. A recuperação do banco depende dos backups administrados no Supabase.</p></div><div class="actions"><button class="secondary" id="backup">Exportar dados ↓</button></div></div></div><div class="notice">Os indicadores consideram todo o histórico. Lucro bruto não inclui despesas operacionais, taxas ou impostos.</div>`;document.querySelector('#backup').onclick=()=>download('Distribuidora-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(db,null,2),'application/json')}
 function animatePage(){if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;for(const element of [content]){if(element.hidden||!element.animate)continue;element.getAnimations().forEach(animation=>animation.cancel());element.animate([{opacity:.35,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:280,easing:'cubic-bezier(.2,.7,.2,1)'});}}
 document.querySelector('#close-modal').onclick=document.querySelector('#cancel-modal').onclick=()=>document.querySelector('#modal').close();
-function render(){if(!authenticated){login();return}document.body.classList.remove('auth-mode');document.querySelector('#auth-root').hidden=true;const page=location.hash.slice(1)||'vendas';document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+page));({painel:panel,produtos:products,vendas:pointOfSale,compras:transaction,historico:movementHistory,relatorios:reports}[page]||pointOfSale)();if(page!==renderedPage){renderedPage=page;animatePage();}}
+function render(){if(!authenticated){login();return}document.body.classList.remove('auth-mode');document.querySelector('#auth-root').hidden=true;const page=location.hash.slice(1)||'vendas';document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+page));({painel:panel,produtos:products,vendas:pointOfSale,compras:transaction,clientes:customers,historico:movementHistory,relatorios:reports}[page]||pointOfSale)();if(page!==renderedPage){renderedPage=page;animatePage();}}
 document.querySelector('#profile-signout').onclick=async()=>{
   if(busy)return;
-  if(checkoutDraft?.pending){toast('Verifique a situação da venda pendente antes de sair.');return;}
-  if(checkoutDraft?.items.length && !window.confirm('Sair da conta e descartar a venda em andamento?')) return;
+  const draft=checkoutDraft ??= loadCheckoutDraft();
+  if(draft?.pending){toast('Confirme a situação da nota em Vendas antes de sair.');return;}
+  if(hasCheckoutDraft(draft) && !window.confirm('Sair da conta e descartar as alterações não salvas da nota?')) return;
   const button = document.querySelector('#profile-signout');
   button.disabled=true;
   button.textContent='Saindo…';
   sessionGeneration++;
   try{
     await api('logout',{});
-    if(checkoutDraft){checkoutDraft.items.length=0;persistCheckoutDraft(checkoutDraft,db.accountId);}
+    if(draft){Object.assign(draft,emptyCheckoutDraft());persistCheckoutDraft(draft,db.accountId);}
     accountChannel?.postMessage('session-changed');
     authenticated=false;
     db={products:[],movements:[]};
@@ -957,7 +1029,7 @@ document.querySelector('#profile-signout').onclick=async()=>{
   finally{button.disabled=false;button.textContent='Sair da conta';}
 };
 window.addEventListener('beforeunload',event=>{
- if(!authenticated || !(checkoutDraft?.items.length || checkoutDraft?.pending)) return;
+ if(!authenticated || !hasCheckoutDraft(checkoutDraft)) return;
  event.preventDefault();
  event.returnValue = '';
 });

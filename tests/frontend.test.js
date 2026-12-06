@@ -15,6 +15,7 @@ test('interface sends commands and reuses request ID after connection failure', 
   let fail = false;
   let hold = false;
   let finish;
+  let commandState;
   const context = vm.createContext({
     AbortSignal, Intl, Date, JSON, Number, String, Array, Object, Set, Math, Error, navigator:{onLine:true}, crypto: webcrypto,
     document: { body: { classList: { add() {}, remove() {} } }, querySelector: el, querySelectorAll: () => [] }, location: { hash: '' },
@@ -24,6 +25,7 @@ test('interface sends commands and reuses request ID after connection failure', 
         calls.push(JSON.parse(options.body));
         if (fail) throw Error('Connexion interrompue');
         if (hold) return new Promise(resolve=>{finish=resolve;});
+        if (commandState) return Response.json(commandState);
       }
       return Response.json({ products: [], movements: [] });
     }
@@ -79,6 +81,9 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.match(el('#receipt-details').innerHTML,/&lt;Cliente&gt;/);
   assert.match(el('#receipt-details').innerHTML,/16,00/);
   vm.runInContext("pointOfSale()",context);
+  assert.equal(el('#pos-save-note').hidden,true);
+  assert.equal(el('#pos-finish').hidden,true);
+  assert.doesNotMatch(el('#content').innerHTML,/pos-suspended|pos-receivables|Pré-vendas/);
   el('#pos-search').value='00123';
   el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
   assert.match(el('#pos-cart').innerHTML,/Nenhum item adicionado/);
@@ -89,6 +94,8 @@ test('interface sends commands and reuses request ID after connection failure', 
   el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
   assert.match(el('#pos-cart').innerHTML,/value="2"/);
   assert.match(el('#pos-total').textContent,/16,00/);
+  assert.equal(el('#pos-save-note').hidden,false);
+  assert.equal(el('#pos-finish').hidden,false);
   vm.runInContext("db.products[0].stock=2;db.products[0].price=10;checkoutDraft.suspendedId='saved-sale'",context);
   el('#pos-search').value='001234';el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
   assert.equal(vm.runInContext('checkoutDraft.items[0].price',context),8,'failed scan must not change the price without updating the screen');
@@ -101,7 +108,10 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.match(el('#pos-feedback').textContent,/preços foram atualizados/);
   assert.equal(calls.length,3);
   el('#pos-cart').onclick({target:{closest:()=>({dataset:{remove:'0'}})}});
-  assert.equal(vm.runInContext('checkoutDraft.suspendedId',context),'','a new sale must not consume the now-empty resumed pre-sale');
+  assert.equal(vm.runInContext('checkoutDraft.suspendedId',context),'saved-sale','an emptied note retains its identity for saving the removals');
+  assert.match(el('#pos-cart').innerHTML,/<tr class="pos-removed">\s+<td><del><strong>Bebida/);
+  assert.match(el('#pos-total').textContent,/0,00/);
+  assert.equal(el('#pos-finish').disabled,true);
   vm.runInContext(`db.movements=[
     {saleId:'sale-1',name:'Bebida',type:'sale',payment:'Pix',party:'Ana',quantity:2,price:8,date:new Date()},
     {saleId:'sale-1',name:'Água',type:'sale',payment:'Pix',party:'Ana',quantity:1,price:3,date:new Date()}
@@ -111,11 +121,8 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.match(el('#receipt-details').innerHTML,/Pagamento: Dinheiro \+ Pix/);
   assert.match(vm.runInContext('movementTable(db.movements)',context),/Dinheiro \+ Pix/);
   assert.equal(vm.runInContext('groupedMovements(db.movements).length',context),1);
-  vm.runInContext("db.suspended=[{id:'bad-shape',payload:{}},{id:'bad-line',payload:{items:[null]},created_at:new Date()}];suspendedSalesModal({items:[]})",context);
-  assert.doesNotMatch(el('#modal-fields').innerHTML,/bad-shape/);
-  el('#modal-form').elements={ticket:{value:'bad-line'}};
-  el('#modal-form').onsubmit({preventDefault(){}});
-  assert.match(el('#form-error').textContent,/indisponível/);
+  vm.runInContext("checkoutDraft=undefined;db.suspended=[{id:'bad-line',payload:{items:[null]}}];resumeOpenNote('bad-line')",context);
+  assert.match(el('#toast').textContent,/itens inválidos/);
   for(const value of ['=1','  +1','\tTexto','\uFEFF＠nome','\n-2']){
     const output=vm.runInContext('csvCell('+JSON.stringify(value)+')',context);
     assert.ok(output.startsWith("\"'"), 'text that can be interpreted by spreadsheets is prefixed');
@@ -138,4 +145,55 @@ test('interface sends commands and reuses request ID after connection failure', 
   vm.runInContext("db.accountId='store-2';checkoutDraft=undefined;pointOfSale()",context);
   assert.match(el('#pos-cart').innerHTML,/Nenhum item adicionado/);
   assert.equal(storage.size,0,'switching accounts must not restore another account’s cart');
+
+  el('#pos-checkout').isConnected=true;
+  el('#pos-checkout').elements={
+    party:{value:'',focus(){}},customerId:{value:''},tender:{value:''},payment:{value:'Pix'}
+  };
+  vm.runInContext("db.products[0].pack_size=6;pointOfSale()",context);
+  el('#pos-search').value='Bebida';
+  el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
+  el('#pos-checkout').elements.party.value='  Joana  ';
+  const fakeState=vm.runInContext('db',context);
+  fail=true;
+  await el('#pos-save-note').onclick({currentTarget:el('#pos-save-note')});
+  const firstSave=calls.at(-1);
+  assert.equal(firstSave.action,'save_open_note');
+  assert.equal(firstSave.payload.party,'Joana');
+  assert.equal(firstSave.payload.items[0].name,'Bebida');
+  assert.match(el('#pos-save-note').textContent,/Confirmar salvamento/);
+  assert.equal(el('#pos-finish').disabled,true);
+  vm.runInContext('checkoutDraft=undefined;pointOfSale()',context);
+  assert.match(el('#pos-feedback').textContent,/nota pendente/);
+  fail=false;
+  const savedNote={id:firstSave.requestId,version:firstSave.requestId,payload:firstSave.payload};
+  commandState={...fakeState,suspended:[savedNote]};
+  await el('#pos-save-note').onclick({currentTarget:el('#pos-save-note')});
+  assert.deepEqual(calls.at(-1),firstSave,'a lost response and reload must not create a duplicate note');
+  assert.equal(el('#pos-save-note').hidden,true);
+  vm.runInContext(`resumeOpenNote('${savedNote.id}');pointOfSale()`,context);
+  assert.match(el('#content').innerHTML,/Editar nota em aberto/);
+  el('#pos-checkout').elements.party.value='Joana';
+  el('#pos-cart').onclick({target:{closest:()=>({dataset:{remove:'0'}})}});
+  el('#pos-results').onclick({target:{closest:()=>({dataset:{product:'pack-product',mode:'pack'}})}});
+  assert.match(el('#pos-cart').innerHTML,/Retirado/);
+  const editPayload={...savedNote.payload,items:[{...firstSave.payload.items[0],mode:'pack',price:40,packSize:6,packLabel:'Caixa'}],
+    removedItems:[firstSave.payload.items[0]]};
+  const editedNote={...savedNote,version:webcrypto.randomUUID(),payload:editPayload};
+  commandState={...fakeState,suspended:[editedNote]};
+  await el('#pos-save-note').onclick({currentTarget:el('#pos-save-note')});
+  const edit=calls.at(-1);
+  assert.equal(edit.payload.id,savedNote.id);
+  assert.equal(edit.payload.version,savedNote.version);
+  assert.deepEqual(edit.payload.removedItems,editPayload.removedItems);
+  vm.runInContext(`resumeOpenNote('${editedNote.id}');pointOfSale()`,context);
+  assert.match(el('#pos-cart').innerHTML,/<del><strong>Bebida/);
+  assert.match(el('#pos-total').textContent,/40,00/);
+  commandState={...fakeState,suspended:[]};
+  await el('#pos-checkout').onsubmit({preventDefault(){}});
+  const checkout=calls.at(-1);
+  assert.equal(checkout.action,'checkout');
+  assert.equal(checkout.payload.suspendedId,savedNote.id);
+  assert.equal(checkout.payload.suspendedVersion,editedNote.version);
+  assert.deepEqual(checkout.payload.items.map(item=>item.mode),['pack'],'withdrawn units must be excluded from checkout');
 });

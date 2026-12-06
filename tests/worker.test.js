@@ -208,3 +208,20 @@ test('checkout forwards the entire sale using the current account token and requ
   assert.equal(response.status, 200);
   assert.equal((await response.json()).movements[0].saleId, requestId);
 });
+
+test('saving an editable note forwards its version and removal history to the counter RPC', async t => {
+  const requestId='12345678-1234-1234-1234-123456789012';
+  const payload={id:'12345678-1234-1234-1234-123456789013',version:'12345678-1234-1234-1234-123456789014',party:'Ana',
+    items:[],removedItems:[{id:'12345678-1234-1234-1234-123456789015',mode:'unit',quantity:1,price:8,name:'Água'}]};
+  const command={action:'save_open_note',payload,requestId};
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    assert.match(url,/rpc\/adega_counter_command$/);
+    assert.equal(options.headers.Authorization,'Bearer user-token');
+    assert.deepEqual(JSON.parse(options.body),{p_action:command.action,p_payload:payload,p_request_id:requestId});
+    return Response.json({suspended:[{id:payload.id,version:requestId}]});
+  });
+  assert.equal((await worker.fetch(post('command',command),env)).status,401);
+  const response=await worker.fetch(post('command',command,{cookie:'adega_session=user-token'}),env);
+  assert.equal(response.status,200);
+  assert.deepEqual((await response.json()).suspended,[{id:payload.id,version:requestId}]);
+});

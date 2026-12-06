@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseEnv } from 'node:util';
 
-const requiredVersion = 17;
+const requiredVersion = 18;
 
 async function readOptional(path, parse) {
   try {

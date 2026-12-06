@@ -96,7 +96,7 @@ Aplique `015_counter_integrity.sql` depois da migração 014. Ela rejeita pré-v
 
 ## Publicação após as migrações de caixa e sincronização
 
-Aplique `015_counter_integrity.sql`, `016_cash_reconciliation.sql` e `017_state_revision.sql` em ordem, conforme a versão do banco de destino. Use `npm run deploy` para validar a versão do schema antes de empacotar e publicar. Forneça `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY` do mesmo projeto pelo ambiente ou pelos arquivos locais do Wrangler. A consulta de versão é pública e retorna um número, sem expor dados das contas.
+Aplique de `015_counter_integrity.sql` até `018_open_notes.sql` em ordem, conforme a versão do banco de destino. Use `npm run deploy` para validar a versão do schema antes de empacotar e publicar. Forneça `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY` do mesmo projeto pelo ambiente ou pelos arquivos locais do Wrangler. A consulta de versão é pública e retorna um número, sem expor dados das contas.
 
 Depois da implantação, confira uma venda com embalagem, uma reposição paga em dinheiro, um recebimento parcial, uma retirada e uma devolução. O fechamento desconta dinheiro devolvido quando a devolução é registrada. O sistema registra o movimento, e o operador realiza a devolução no balcão. Confira também uma confirmação interrompida pela conexão e retome a venda na mesma conta.
 

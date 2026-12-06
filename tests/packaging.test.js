@@ -112,7 +112,7 @@ test('packages share unit stock, preserve exact prices, costs, cancellations and
   assert.equal(state.suspended.length,0);
   assert.equal(state.products[0].stock,55);
   assert.equal(state.cashExpected,86);
-  await assert.rejects(salesRpc('checkout',{party:'Maria',payment:'Dinheiro',items:[unitLine],tender:20,suspendedId}),/Pré-venda não encontrada/);
+  await assert.rejects(salesRpc('checkout',{party:'Maria',payment:'Dinheiro',items:[unitLine],tender:20,suspendedId}),/Nota em aberto não encontrada/);
   state=await counter('cash_close',{id:shiftId,amount:84});
   assert.equal(state.cashShifts[0].expected,86);
   assert.equal(state.cashShifts[0].counted,84);
