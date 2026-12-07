@@ -488,7 +488,13 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 #pos-results button { margin: 2px; }
 #pos-search-status { margin: 0; padding: 8px 10px; color: var(--pos-muted); }
 #pos-search-status:empty, #pos-feedback:empty { display: none; }
-.pos-payment-fields { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(124px, .8fr); }
+.pos-payment-fields {
+  display: grid;
+  align-items: end;
+  width: min(100%, 44rem);
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(124px, .8fr);
+}
 .pos-totals { grid-column: 2; grid-row: 1 / span 2; min-width: 0; }
 .pos-amounts { display: grid; gap: 6px; }
 .pos-amounts:has(#pos-change-card:not([hidden])) { grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -500,7 +506,7 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 #pos-change-card[data-state="waiting"] { background: #fff1c5; }
 #pos-change-card[data-state="short"] { border-color: #c87069; background: #fce4e2; color: #771e24; }
 #pos-change-card[data-state="exact"] { border-color: #78a38d; background: #e0f1e8; color: #1d4a34; }
-#pos-tender:not([hidden]) { margin-top: 6px; }
+#pos-tender:not([hidden]) { max-width: 14rem; margin-top: 6px; }
 #pos-tender input { font-size: 1rem; font-variant-numeric: tabular-nums; }
 #pos-feedback { grid-column: 1 / -1; margin: 0; padding: 6px 9px; background: #fff2e5; color: #8c3828; }
 .pos-action-bar {
@@ -529,6 +535,7 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 @media (min-width: 880px) {
   .pos-terminal { height: max(390px, calc(100dvh - var(--workspace-top, 0px) - env(safe-area-inset-bottom) - 8px)); }
   .pos-console { grid-template-rows: auto auto auto auto; }
+  .pos-payment-fields :is(input, select, .adega-select), #pos-tender input { min-height: 32px; padding-block: 4px; }
 }
 @media (max-width: 879px) {
   .pos-workspace { grid-template-columns: minmax(105px, .8fr) minmax(0, 2fr); }
@@ -544,7 +551,7 @@ body:not(.auth-mode) dialog { border-radius:3px; }
   .pos-brand { flex-direction: row; justify-content: flex-start; text-align: left; padding: 8px 8px 8px 56px; }
   #pos-brand-logo { width: 64px; }
   .pos-payment-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pos-payment-fields > :last-child { grid-column: 1 / -1; }
+  .pos-payment-fields > :last-child { grid-column: 1 / -1; max-width: 15rem; }
   .pos-action-bar, .pos-tools, .pos-final { flex-wrap: wrap; }
   .pos-final { width: 100%; margin-inline-start: 0; }
   #pos-finish { flex: 1; }
