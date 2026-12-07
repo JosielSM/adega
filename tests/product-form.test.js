@@ -3,17 +3,45 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
-async function fixture(product){
+async function fixture(product,otherProducts=[]){
  const values={name:'Cerveja',category:'Cervejas',purchase_mode:'unit',stock:'0',pack_size:'12',purchase_cost:'',price:'8',pack_price:'84',pack_name:'Caixa',brand:'',code:'',min:'5'};
- const inputs=Object.fromEntries(Object.entries(values).map(([key,value])=>[key,{value,disabled:false,focus(){}}]));
+ let focused;
+ const inputs=Object.fromEntries(Object.entries(values).map(([key,value])=>[key,{
+  value,disabled:false,focus(){focused=key;},setAttribute(name,value){this[name]=value;},select(){this.selected=true;}
+ }]));
  const nodes=new Map();const node=selector=>{if(!nodes.has(selector))nodes.set(selector,{textContent:'',innerHTML:'',hidden:false});return nodes.get(selector);};
  const form={elements:{namedItem:name=>inputs[name]},querySelector:node};
  const fields={querySelector:node,innerHTML:''};let payload;
- const context=vm.createContext({db:{products:product?[product]:[]},categories:['Cervejas'],document:{querySelector:selector=>selector==='#modal-form'?form:selector==='#modal-fields'?fields:selector==='#modal'?{showModal(){}}:node(selector)},field:()=>'',esc:value=>String(value??''),money:value=>Number(value).toFixed(2),FormData:class{constructor(){return Object.entries(inputs).filter(([,input])=>!input.disabled).map(([name,input])=>[name,input.value]);}},saveCommand:async(action,data)=>{payload={action,data};return false;}});
+ const context=vm.createContext({db:{products:product?[product,...otherProducts]:otherProducts},categories:['Cervejas'],document:{querySelector:selector=>selector==='#modal-form'?form:selector==='#modal-fields'?fields:selector==='#modal'?{showModal(){}}:node(selector)},field:()=>'',esc:value=>String(value??''),money:value=>Number(value).toFixed(2),FormData:class{constructor(){return Object.entries(inputs).filter(([,input])=>!input.disabled).map(([name,input])=>[name,input.value]);}},saveCommand:async(action,data)=>{payload={action,data};return false;}});
  vm.runInContext(await readFile(new URL('../product-form.js',import.meta.url),'utf8'),context);
  vm.runInContext(product?"productModal('a')":"productModal()",context);
- return {inputs,form,fields,node,payload:()=>payload};
+ return {inputs,form,fields,node,focused:()=>focused,payload:()=>payload};
 }
+test('new product starts with the scanner, warns on a duplicate and keeps leading zeroes',async()=>{
+ const f=await fixture(null,[{id:'other',name:'Cerveja existente',code:'001234'}]);
+ assert.equal(f.focused(),'code');
+ const code=f.inputs.code;
+ code.value='001234';
+ code.oninput();
+ assert.match(f.node('#product-barcode-status').textContent,/Cerveja existente/);
+ assert.equal(code['aria-invalid'],'true');
+ let prevented=false;
+ code.onkeydown({key:'Enter',preventDefault(){prevented=true;}});
+ assert.equal(prevented,true);
+ assert.equal(code.selected,true);
+ assert.equal(f.focused(),'code');
+ await f.form.onsubmit({preventDefault(){}});
+ assert.equal(f.payload(),undefined);
+ code.value='000987';
+ code.oninput();
+ assert.equal(f.node('#product-barcode-status').textContent,'');
+ code.onkeydown({key:'Enter',preventDefault(){}});
+ assert.equal(f.focused(),'name');
+ assert.equal(f.payload(),undefined,'a scan fills the code and moves focus without saving');
+ f.inputs.purchase_cost.value='5';
+ await f.form.onsubmit({preventDefault(){}});
+ assert.equal(f.payload().data.code,'000987');
+});
 test('box purchase computes units and unit cost, and sends the existing stock contract',async()=>{
  const f=await fixture();
  assert.equal(f.node('#product-box-size').hidden,true);assert.equal(f.inputs.pack_size.disabled,true);

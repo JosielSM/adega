@@ -241,6 +241,9 @@ html{touch-action:pan-x pan-y}
 .product-form-section h3>span{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#eaf2f6;color:#186182;font-size:13px}
 .product-registration label{margin:0;font-size: 14px;line-height:1.5}
 .product-form-section>label+label{margin-top:16px}
+.product-barcode { margin-bottom: 16px; }
+#product-barcode-status { color: #9d3d2f; }
+#product-barcode[aria-invalid=true] { border-color: #a74d3c; }
 #product-box-name{margin-bottom:18px}
 #modal .product-form-section{min-height:0}
 .product-photo-card input[type=file]{font-size:0!important}.product-photo-card input[type=file]::file-selector-button{font:600 13px 'DM Sans',system-ui,sans-serif;min-height:44px;width:100%;padding:10px 14px;border:1px solid #cddfe9;border-radius:3px;background:#eaf2f6;color:#186182;cursor:pointer}.product-photo-card input[type=file]::file-selector-button:hover{background:#dcebf3}

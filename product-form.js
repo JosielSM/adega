@@ -15,6 +15,11 @@ function productModal(id,onSaved=()=>products()){
  document.querySelector('#form-error').textContent='';
  fields.innerHTML=`<div class="product-registration">
   <section class="product-form-section" aria-labelledby="product-step-one"><h3 id="product-step-one"><span>1</span> Qual é a bebida?</h3>
+   <div class="product-barcode">
+    ${field('Código de barras (opcional)','code',p.code,'text','id="product-barcode" maxlength="150" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Escaneie ou digite" aria-describedby="product-barcode-help product-barcode-status"')}
+    <p class="product-form-help" id="product-barcode-help">Escaneie o código e continue no nome da bebida. Se digitar, pressione Enter.</p>
+    <p class="product-form-help" id="product-barcode-status" role="status"></p>
+   </div>
    ${field('Nome da bebida *','name',p.name,'text','required maxlength="100" placeholder="Ex.: Cerveja em lata 350 ml" autocomplete="off"')}
    <label>Categoria<select name="category">${categories.map(category=>`<option ${category===p.category?'selected':''}>${category}</option>`).join('')}</select></label>
   </section>
@@ -40,14 +45,23 @@ function productModal(id,onSaved=()=>products()){
    <div class="product-photo-card"><label>Foto da unidade<input type="file" accept="image/jpeg,image/png,image/webp" data-photo-input="unit"></label><img data-photo-preview="unit" hidden alt="Prévia da foto da unidade"><button type="button" class="secondary small" data-photo-remove="unit" hidden>Remover foto</button><small data-photo-feedback="unit" role="status"></small></div>
    <div class="product-photo-card" id="product-pack-photo"><label><span id="product-pack-photo-label">Foto da embalagem</span><input type="file" accept="image/jpeg,image/png,image/webp" data-photo-input="pack"></label><img data-photo-preview="pack" hidden alt="Prévia da foto da embalagem"><button type="button" class="secondary small" data-photo-remove="pack" hidden>Remover foto</button><small data-photo-feedback="pack" role="status"></small></div>
   </div></section>
-  <details class="product-extra"><summary>Mais informações <span>Marca, código e alerta de estoque</span></summary><div class="form-grid">
-   ${field('Marca (opcional)','brand',p.brand,'text','maxlength="150"')}${field('Código de barras (opcional)','code',p.code,'text','maxlength="150" autocomplete="off" placeholder="Escaneie ou digite"')}
+  <details class="product-extra"><summary>Mais informações <span>Marca e alerta de estoque</span></summary><div class="form-grid">
+   ${field('Marca (opcional)','brand',p.brand,'text','maxlength="150"')}
    ${field('Avisar quando restarem (unidades)','min',editing?p.min:'','number','min="0" step="1" inputmode="numeric" placeholder="Ex.: 5"')}
 
   </div></details>
  </div>`;
  const imageEditor=typeof setupProductImages==='function'?setupProductImages(fields,p):null;
  const input=name=>form.elements.namedItem(name);
+ const barcode=input('code');
+ const barcodeStatus=fields.querySelector('#product-barcode-status');
+ function validateBarcode(){
+  const code=barcode.value.trim();
+  const duplicate=code && db.products.find(product=>product.id!==id && product.code===code);
+  barcode.setAttribute('aria-invalid',String(Boolean(duplicate)));
+  barcodeStatus.textContent=duplicate?`Código já cadastrado para ${duplicate.name}.`:'';
+  return !duplicate;
+ }
  function update(){
   const isBox=input('purchase_mode').value==='pack',size=Number(input('pack_size').value);
   const name=input('pack_name').value.toLocaleLowerCase('pt-BR'),feminine=['caixa','grade'].includes(name),plural=name+'s';
@@ -68,8 +82,13 @@ function productModal(id,onSaved=()=>products()){
   fields.querySelector('#product-purchase-detail').textContent=editing?'O saldo não muda ao editar. Use Repor estoque para novas compras.':validSize?(isBox?quantity+' '+(quantity===1?name:plural)+' × '+size+' unidades. ':'')+(input('purchase_cost').value!==''?'Compra: '+money(summary.totalCost)+' · Custo por unidade: '+money(summary.unitCost):'Informe o custo da compra acima.'):'Cada embalagem precisa ter de 2 a 10.000 unidades.';
   fields.querySelector('#product-box-sale-note').textContent=isBox&&validSize?'Cada '+name+' vendid'+(feminine?'a':'o')+' descontará '+size+' unidades do mesmo estoque.':'';
  }
- // Each opening owns its listener; closing/reopening cannot retain an old product.
- input('code').onkeydown=event=>{if(event.key==='Enter') event.preventDefault();};
+ barcode.oninput=validateBarcode;
+ barcode.onkeydown=event=>{
+  if(event.key!=='Enter' || event.isComposing) return;
+  event.preventDefault();
+  if(validateBarcode()) input('name').focus();
+  else barcode.select();
+ };
  fields.oninput=update;fields.onchange=update;update();
  form.onsubmit=async event=>{
   event.preventDefault();
@@ -79,7 +98,7 @@ function productModal(id,onSaved=()=>products()){
   const summary=productPurchaseSummary(isBox?'pack':'unit',quantity,size,purchaseCost);
   const error=document.querySelector('#form-error');
   if(!Number.isInteger(size)||size<(isBox?2:1)||size>10000||(!editing&&(!Number.isSafeInteger(summary.units)||summary.units<0||summary.units>2147483647))){error.textContent='Confira as quantidades de embalagens e unidades.';return;}
-  if(db.products.some(product=>product.id!==id&&values.code.trim()&&product.code===values.code.trim())){error.textContent='Este código já está cadastrado.';return;}
+  if(!validateBarcode()){barcode.focus();return;}
   const data={name:values.name.trim(),brand:values.brand.trim(),code:values.code.trim(),category:values.category,cost:editing?purchaseCost:summary.unitCost,price:Number(values.price),min:Number(values.min),pack_size:size,pack_name:isBox?(values.pack_name.trim()||'Caixa'):'Caixa',pack_price:isBox&&values.pack_price?Number(values.pack_price):null};
   if(editing){
    if(purchaseCost===Number(p.cost)) delete data.cost;
@@ -90,5 +109,5 @@ function productModal(id,onSaved=()=>products()){
    modal.close();onSaved();toast(editing?'Produto atualizado.':'Produto cadastrado. Estoque calculado automaticamente.');
   }
  };
- modal.showModal();input('name').focus();
+ modal.showModal();input(editing?'name':'code').focus();
 }

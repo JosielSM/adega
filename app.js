@@ -922,7 +922,7 @@ function transaction(){
   content.innerHTML = heading('Repor estoque','Encontre o produto para registrar a entrada.',
     '<button class="secondary" type="button" id="transaction-new-product">Cadastrar produto</button>')
     + (list.length?`<section class="card transaction-picker">
-      <label>Pesquisar produto<input type="search" id="transaction-search" autocomplete="off" placeholder="Nome, marca ou código de barras"></label>
+      <label>Pesquisar produto<input type="search" id="transaction-search" autocomplete="off" placeholder="Escaneie o código ou digite nome, marca ou categoria"></label>
       <p id="transaction-search-status" role="status"></p>
       <div id="transaction-results" class="table-wrap" tabindex="0" aria-label="Resultados da pesquisa"></div>
     </section>
@@ -960,6 +960,11 @@ function transaction(){
   const prod = queryElement('#transaction-product');
   const price = queryElement('#unit-price');
   const search = queryElement('#transaction-search');
+  const focusSearch = ()=>{
+    search.focus();
+    search.select?.();
+  };
+  dialog.onclose = ()=>{if(search.isConnected) focusSearch();};
   const results = queryElement('#transaction-results');
   const alerts = queryElement('#stock-attention-rows');
   const status = queryElement('#transaction-search-status');
@@ -1030,7 +1035,7 @@ function transaction(){
   };
   search.oninput = displayResults;
   search.onkeydown = event=>{
-    if(event.key!=='Enter') return;
+    if(event.key!=='Enter' || event.isComposing) return;
     event.preventDefault();
     const query = search.value.trim();
     if(!query) return;
@@ -1043,6 +1048,7 @@ function transaction(){
     else if(/^[0-9]+$/.test(term)) status.textContent = 'Código sem correspondência exata. Confira a leitura ou selecione um produto da tabela.';
   };
   displayResults();
+  focusSearch();
   form.elements.mode.onchange = prod.onchange;
   form.oninput = total;
   form.onsubmit = async event=>{
@@ -1069,7 +1075,6 @@ function transaction(){
       displayResults();
       alerts.innerHTML = stockAttentionRows();
       toast('Reposição registrada e estoque atualizado.');
-      queryElement('#transaction-search').focus();
     } else error.textContent = form.adegaError;
   };
 }

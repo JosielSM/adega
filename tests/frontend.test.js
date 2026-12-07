@@ -77,7 +77,7 @@ test('POS opens category searches in a dialog and keeps exact scans direct', asy
 test('interface sends commands and reuses request ID after connection failure', async () => {
   const elements = new Map();
   const el = key => {
-    if (!elements.has(key)) elements.set(key, { textContent: '', innerHTML: '', style: {}, dataset: {}, focus() {}, contains() { return false; }, setAttribute() {}, showModal() { this.open = true; }, close() { this.open = false; }, querySelector() { return { disabled: false, focus() {} }; }, querySelectorAll() { return []; } });
+    if (!elements.has(key)) elements.set(key, { textContent: '', innerHTML: '', style: {}, dataset: {}, focus() { this.focused=true; }, select() { this.selected=true; }, contains() { return false; }, setAttribute() {}, showModal() { this.open = true; }, close() { this.open = false; this.onclose?.(); }, querySelector() { return { disabled: false, focus() {} }; }, querySelectorAll() { return []; } });
     return elements.get(key);
   };
   const calls = [];
@@ -118,7 +118,10 @@ test('interface sends commands and reuses request ID after connection failure', 
   hold=false;
   assert.equal(vm.runInContext('db.products.length',context),0,'response from prior account must never replace current data');
   el('#transaction-form').elements={mode:{value:'unit',querySelector:()=>({disabled:false})},quantity:{value:'3'}};
+  const restockSearch=el('#transaction-search');
+  restockSearch.isConnected=true;
   vm.runInContext("db.products=[{id:'pack-product',name:'Bebida',code:'001234',active:true,stock:24,min:24,pack_size:6,cost:6.666667,price:8,pack_price:40}];transaction()",context);
+  assert.equal(restockSearch.focused,true);
   assert.match(el('#content').innerHTML,/Atenção ao estoque/);
   assert.match(el('#content').innerHTML,/Estoque baixo/);
   el('#stock-attention-rows').onclick({target:{closest:()=>({dataset:{pickProduct:'pack-product'}})}});
@@ -154,8 +157,12 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.match(el('#transaction-error').textContent,/embalagem mudou/);
   assert.equal(calls.length,3,'restock must not submit a changed pack size');
   vm.runInContext('db.products[0].pack_size=6',context);
+  restockSearch.focused=false;
+  restockSearch.selected=false;
   el('#cancel-transaction').onclick();
   assert.equal(el('#transaction-entry').open,false);
+  assert.equal(restockSearch.focused,true);
+  assert.equal(restockSearch.selected,true);
   vm.runInContext("showReceipt({name:'Bebida',party:'<Cliente>',payment:'Pix',quantity:2,price:8,date:new Date()})",context);
   assert.match(el('#receipt-details').innerHTML,/&lt;Cliente&gt;/);
   assert.match(el('#receipt-details').innerHTML,/16,00/);
