@@ -495,19 +495,17 @@ body:not(.auth-mode) dialog { border-radius:3px; }
   gap: 8px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(124px, .8fr);
 }
-.pos-totals { grid-column: 2; grid-row: 1 / span 2; min-width: 0; }
-.pos-amounts { display: grid; gap: 6px; }
-.pos-amounts:has(#pos-change-card:not([hidden])) { grid-template-columns: repeat(2,minmax(0,1fr)); }
-.pos-total, #pos-change-card:not([hidden]) { display: grid; align-content: center; min-height: 68px; padding: 7px 10px; }
-.pos-total { background: #15394d; color: #fff; }
-.pos-amounts span { font-size: 14px; }
-.pos-amounts strong { font-size: clamp(1.3rem, 2.5vw, 2.05rem); line-height: 1.16; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-#pos-change-card { border: 1px solid #d49b24; background: #ffdb76; color: #402a00; }
+.pos-totals { grid-column: 2; grid-row: 1 / span 2; align-self: start; min-width: 0; border: 1px solid var(--pos-line); background: #f8fafc; }
+.pos-total { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; min-height: 58px; padding: 8px 10px; background: #15394d; color: #fff; }
+.pos-totals span { font-size: 14px; }
+.pos-totals strong { font-size: clamp(1.3rem, 2.5vw, 2.05rem); line-height: 1.16; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#pos-tender:not([hidden]) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: center; gap: 8px; padding: 6px 8px; }
+#pos-tender label { max-width: 14rem; }
+#pos-tender input { font-size: 1rem; font-variant-numeric: tabular-nums; }
+#pos-change-card { display: grid; align-content: center; padding: 5px 8px; border: 1px solid #d49b24; background: #ffdb76; color: #402a00; }
 #pos-change-card[data-state="waiting"] { background: #fff1c5; }
 #pos-change-card[data-state="short"] { border-color: #c87069; background: #fce4e2; color: #771e24; }
 #pos-change-card[data-state="exact"] { border-color: #78a38d; background: #e0f1e8; color: #1d4a34; }
-#pos-tender:not([hidden]) { max-width: 14rem; margin-top: 6px; }
-#pos-tender input { font-size: 1rem; font-variant-numeric: tabular-nums; }
 #pos-feedback { grid-column: 1 / -1; margin: 0; padding: 6px 9px; background: #fff2e5; color: #8c3828; }
 .pos-action-bar {
   grid-column: 1 / -1;

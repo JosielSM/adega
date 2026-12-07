@@ -269,7 +269,7 @@ test('interface sends commands and reuses request ID after connection failure', 
     form.oninput({target:{name,value}});
   };
   editField('payment','Dinheiro');
-  assert.equal(el('#pos-change-card').hidden,false);
+  assert.equal(el('#pos-tender').hidden,false);
   assert.equal(el('#pos-change-card').dataset.state,'waiting');
   editField('tender','24.60');
   assert.equal(el('#pos-change-label').textContent,'Falta receber');
@@ -284,7 +284,7 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.equal(el('#pos-change-label').textContent,'Troco a devolver');
   assert.match(el('#pos-change').textContent,/10,00/);
   editField('payment','Pix');
-  assert.equal(el('#pos-change-card').hidden,true);
+  assert.equal(el('#pos-tender').hidden,true);
   commandState={...fakeState,suspended:[]};
   await el('#pos-checkout').onsubmit({preventDefault(){}});
   const checkout=calls.at(-1);

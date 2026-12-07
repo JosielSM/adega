@@ -447,15 +447,13 @@ function pointOfSale(){
         ${field('Nome do cliente','party',draft.party,'text','required maxlength="150" autocomplete="off"')}
         <label>Pagamento<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>A receber</option></select></label>
       </div>
-      <div class="pos-totals">
-        <div class="pos-amounts">
-          <div class="pos-total"><span>Total a pagar</span><strong id="pos-total" aria-live="polite">${money(0)}</strong></div>
-          <div id="pos-change-card" role="status" aria-atomic="true" hidden>
-            <span id="pos-change-label">Troco a devolver</span><strong id="pos-change">—</strong>
-          </div>
-        </div>
+      <div class="pos-totals" role="group" aria-label="Totais do pagamento">
+        <div class="pos-total"><span>Total a pagar</span><strong id="pos-total" aria-live="polite">${money(0)}</strong></div>
         <div id="pos-tender" hidden>
           ${field('Valor recebido (R$)','tender',draft.tender,'number','min="0" step="0.01" inputmode="decimal"')}
+          <div id="pos-change-card" role="status" aria-atomic="true">
+            <span id="pos-change-label">Troco a devolver</span><strong id="pos-change">—</strong>
+          </div>
         </div>
       </div>
       <p id="pos-feedback" role="alert"></p>
@@ -709,7 +707,6 @@ function pointOfSale(){
     find('#pos-tender').hidden = !cashPayment;
     if(form.elements) form.elements.tender.disabled = !cashPayment || busy || Boolean(draft.pending);
     const changeCard=find('#pos-change-card');
-    changeCard.hidden=!cashPayment;
     const change=cashPayment && items.length?cashChangeCents(draft.tender,cents):null;
     const changeState=change===null?'waiting':change<0?'short':change===0?'exact':'due';
     changeCard.dataset.state=changeState;
