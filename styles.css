@@ -502,7 +502,9 @@ body:not(.auth-mode) dialog { border-radius:3px; }
   border-top: 1px solid var(--pos-line);
 }
 .pos-tools, .pos-final { align-items: center; gap: 6px; }
-.pos-balance { font-size: 14px; }
+.pos-balance:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.pos-balance span { white-space: nowrap; font-size: 13px; color: #405b6d; }
+.pos-balance strong { font-variant-numeric: tabular-nums; color: #17394f; }
 .pos-final { margin-inline-start: auto; }
 .pos-final button[hidden] { display: none; }
 #pos-finish { background: #145b75; }
@@ -537,6 +539,26 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 .cash-entry-history { max-height: 22dvh; }
 .cash-entry-history td { padding: 8px 10px; }
 .cash-entry-history td:nth-child(3) { white-space: normal; min-width: 120px; }
+.cash-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,125px),1fr)); gap: 8px; margin: 10px 0 16px; }
+.cash-facts > div { padding: 10px 12px; border: 1px solid #dce4e9; background: #f2f6f8; }
+.cash-facts dt { color: #52697a; font-size: 13px; }
+.cash-facts dd { margin: 4px 0 0; color: #17394f; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#cash-count-difference { color: #17394f; font-weight: 600; }
+.cash-report { min-height: 0; padding: 0; }
+.cash-report-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 12px; padding: 0 24px 16px; }
+.cash-report-filters label { margin: 0; min-width: min(100%, 170px); }
+.cash-report-filters label[hidden], #cash-report-status:empty { display: none; }
+#cash-report-status { margin: 4px 24px 16px; }
+#cash-report-output:not(:empty) { padding: 0 24px 18px; }
+#cash-report-output > h3 { margin: 16px 0 8px; }
+.cash-report-details { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.cash-report-details h3 { margin: 8px 0; font-size: 1rem; }
+#cash-report-output .notice { margin: 16px 0 0; }
+.report-overview-title { margin: 24px 0 12px; }
+@media (max-width: 760px) {
+  .cash-report-details { grid-template-columns: 1fr; gap: 0; }
+  .cash-report-filters, #cash-report-output:not(:empty) { padding-inline: 16px; }
+}
 
 #restock-cash-choice:not([hidden]) { display: flex; align-items: center; gap: 8px; }
 #restock-cash-choice input { display: inline-block; width: auto; margin: 0; }

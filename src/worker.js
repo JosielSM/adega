@@ -170,6 +170,15 @@ const router = {
       if (url.pathname === '/api/state/revision' && request.method === 'GET') {
         return json(await supabase(env, '/rest/v1/rpc/adega_state_revision', token, {}));
       }
+      if (url.pathname === '/api/cash/report' && request.method === 'GET') {
+        const start = url.searchParams.get('start');
+        const end = url.searchParams.get('end');
+        const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') && !value.startsWith('0000') &&
+          Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10)===value;
+        if(!isDate(start) || !isDate(end) || end<=start || Date.parse(end)-Date.parse(start)>31*86400000)
+          throw new ApiError(400,'Selecione um dia ou mês válido.');
+        return json(await supabase(env,'/rest/v1/rpc/adega_cash_report',token,{p_start:start,p_end:end}));
+      }
       if (url.pathname === '/api/command' && request.method === 'POST') {
         const data = await body(request,160*1024);
         const counterActions=['cash_open','cash_close','cash_adjustment','cash_refund','suspend_sale','discard_suspended','save_open_note'];

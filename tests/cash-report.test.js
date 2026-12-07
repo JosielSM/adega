@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { randomUUID } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+
+test('period report separates sales, receipts, drawer entries and closing snapshots across Brasília midnight',async()=>{
+  const db=new PGlite();
+  try {
+    await db.exec(`
+      create role anon;
+      create role authenticated;
+      create schema auth;
+      create table auth.users(id uuid primary key);
+      create function auth.uid() returns uuid language sql stable as
+        $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      grant usage on schema auth to authenticated,anon;
+    `);
+    const folder=new URL('../supabase/migrations/',import.meta.url);
+    for(const file of (await readdir(folder)).filter(name=>name.endsWith('.sql')).sort())
+      await db.exec(await readFile(new URL(file,folder),'utf8'));
+    const owner=randomUUID(),other=randomUUID(),product=randomUUID(),shift=randomUUID(),onCredit=randomUUID();
+    await db.query('insert into auth.users values($1),($2)',[owner,other]);
+    await db.query(`insert into public.adega_products(id,owner_id,name,category,cost,price,stock)
+       values ($1,$2,'Cerveja','Cervejas',3,10,20)`,[product,owner]);
+    await db.query(`insert into public.adega_cash_shifts(id,owner_id,opening,opened_at,closed_at,expected,counted)
+       values ($1,$2,100,'2026-12-07 02:30Z','2026-12-07 22:00Z',125,124)`,[shift,owner]);
+    await db.query(`insert into public.adega_cash_shifts(owner_id,opening,opened_at,closed_at,expected,counted)
+       select $1,30,t,t+interval '5 minutes',30,30
+       from generate_series('2026-12-10 13:00Z'::timestamptz,'2026-12-10 20:00Z',interval '10 minutes') t`,[owner]);
+    await db.query(`insert into public.adega_movements(owner_id,product_id,name,type,quantity,price,cost,payment,sale_id,created_at,cancelled_at)
+      values ($1,$2,'Cerveja','sale',1,10,3,'Dinheiro',gen_random_uuid(),'2026-12-07 02:59Z',null),
+       ($1,$2,'Cerveja','sale',2,10,3,'Dinheiro',gen_random_uuid(),'2026-12-07 03:00Z',null),
+       ($1,$2,'Cerveja','sale',1,15,3,'Pix',gen_random_uuid(),'2026-12-07 16:00Z',null),
+       ($1,$2,'Cerveja','sale',1,18,3,'A receber',$3,'2026-12-06 22:00Z',null),
+       ($1,$2,'Cerveja','sale',1,11,3,'Dinheiro',gen_random_uuid(),'2026-12-07 17:00Z','2026-12-07 17:30Z')`,[owner,product,onCredit]);
+    await db.query(`insert into public.adega_sale_payments(id,owner_id,sale_id,amount,method,received_at,cash_shift_id)
+       values (gen_random_uuid(),$1,$2,8,'Dinheiro','2026-12-07 18:00Z',$3)`,[owner,onCredit,shift]);
+    await db.query(`insert into public.adega_cash_entries(id,owner_id,shift_id,kind,amount,reason,created_at)
+       values (gen_random_uuid(),$1,$2,'withdrawal',3,'Sangria','2026-12-07 21:00Z')`,[owner,shift]);
+    async function useAccount(id){
+      await db.exec('reset role');
+      await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);
+      await db.exec('set role authenticated');
+    }
+    const report=async(start,end)=>(await db.query('select public.adega_cash_report($1,$2) as result',[start,end])).rows[0].result;
+    await useAccount(owner);
+    const day=await report('2026-12-07','2026-12-08');
+    assert.deepEqual(day.sales,{count:2,total:35,grossProfit:26});
+    assert.deepEqual(day.receipts,[{method:'Dinheiro',amount:28},{method:'Pix',amount:15}]);
+    assert.deepEqual(day.entries,[{kind:'withdrawal',amount:3}]);
+    assert.equal(day.shifts[0].id,shift);
+    assert.equal(day.shifts[0].expected,125);
+    assert.equal(day.shifts[0].counted,124);
+    const month=await report('2026-12-01','2027-01-01');
+    assert.equal(month.shifts.length,44,'historical reports must not truncate shifts to 30');
+    assert.deepEqual(month.sales,{count:4,total:63,grossProfit:48});
+    await assert.rejects(report('2026-12-01','2027-01-02'),/dia ou mês válido/);
+    const attempt={party:'Cliente',payment:'Pix',cashShiftId:shift,items:[{id:product,mode:'unit',quantity:1,price:10}]};
+    await assert.rejects(db.query('select public.adega_checkout($1::jsonb,$2)',[JSON.stringify(attempt),randomUUID()]),/Abra ou confira o caixa/);
+    await useAccount(other);
+    assert.deepEqual(await report('2026-12-07','2026-12-08'),{sales:{count:0,total:0,grossProfit:0},receipts:[],entries:[],shifts:[]});
+    await db.exec('reset role; set role anon');
+    await assert.rejects(report('2026-12-07','2026-12-08'),/permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test('cash report filters include leap day and use the local business day',async()=>{
+  const context=vm.createContext({});
+  vm.runInContext(await readFile(new URL('../cash-ui.js',import.meta.url),'utf8'),context);
+  assert.equal(vm.runInContext("cashDay('2026-12-07T02:59:00Z')",context),'2026-12-06');
+  assert.equal(vm.runInContext("cashReportRange('month','2028-02').end",context),'2028-03-01');
+  assert.equal(vm.runInContext("cashReportRange('day','2028-02-29').end",context),'2028-03-01');
+  assert.equal(vm.runInContext("cashReportRange('day','2026-02-29')",context),null);
+  assert.equal(vm.runInContext('cashDifference(124,125)',context),-1);
+});

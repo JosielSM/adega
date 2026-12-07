@@ -25,6 +25,7 @@ test('POS opens category searches in a dialog and keeps exact scans direct', asy
     location:{hash:'#vendas'}, window:{addEventListener(){}}, navigator:{onLine:true},
     fetch:async()=>Response.json({products,movements:[]})
   });
+  vm.runInContext(await readFile(new URL('../cash-ui.js',import.meta.url),'utf8'),context);
   vm.runInContext(await readFile(new URL('../app.js',import.meta.url),'utf8'),context);
   await new Promise(resolve=>setImmediate(resolve));
   const search = el('#pos-search');
@@ -97,6 +98,7 @@ test('interface sends commands and reuses request ID after connection failure', 
       return Response.json({ products: [], movements: [] });
     }
   });
+  vm.runInContext(await readFile(new URL('../cash-ui.js', import.meta.url), 'utf8'), context);
   vm.runInContext(await readFile(new URL('../app.js', import.meta.url), 'utf8'), context);
   await new Promise(resolve => setImmediate(resolve));
   assert.match(el('#content').innerHTML, /<h1>Vendas<\/h1>/);
@@ -166,9 +168,10 @@ test('interface sends commands and reuses request ID after connection failure', 
   vm.runInContext("db.products[0].stock=2;db.products[0].price=10;checkoutDraft.suspendedId='saved-sale'",context);
   el('#pos-search').value='001234';el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
   assert.equal(vm.runInContext('checkoutDraft.items[0].price',context),8,'failed scan must not change the price without updating the screen');
-  vm.runInContext("db.cashShifts=[{closed_at:null}];db.cashExpected=100",context);
+  vm.runInContext("db.cashShifts=[{id:'shift-1',opening:50,opened_at:new Date(Date.now()-10000).toISOString(),closed_at:null}];db.cashExpected=100",context);
   assert.equal(el('#pos-checkout').adegaRefresh(),true);
   assert.match(el('#pos-expected').textContent,/100,00/);
+  assert.match(el('#pos-opening').textContent,/50,00/);
   assert.match(el('#pos-total').textContent,/16,00/);
   await el('#pos-checkout').onsubmit({preventDefault(){}});
   assert.match(el('#pos-total').textContent,/20,00/);
@@ -260,6 +263,7 @@ test('interface sends commands and reuses request ID after connection failure', 
   await el('#pos-checkout').onsubmit({preventDefault(){}});
   const checkout=calls.at(-1);
   assert.equal(checkout.action,'checkout');
+  assert.equal(checkout.payload.cashShiftId,'shift-1','Pix checkout uses the open shift too');
   assert.equal(checkout.payload.suspendedId,savedNote.id);
   assert.equal(checkout.payload.suspendedVersion,editedNote.version);
   assert.deepEqual(checkout.payload.items.map(item=>item.mode),['pack'],'withdrawn units must be excluded from checkout');

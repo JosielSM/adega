@@ -225,3 +225,23 @@ test('saving an editable note forwards its version and removal history to the co
   assert.equal(response.status,200);
   assert.deepEqual((await response.json()).suspended,[{id:payload.id,version:requestId}]);
 });
+
+test('cash reports validate the calendar range and use the current account token',async t=>{
+  const url='https://adega.example/api/cash/report';
+  const query='?start=2026-12-01&end=2027-01-01';
+  assert.equal((await worker.fetch(new Request(url+query),env)).status,401);
+  const headers={cookie:'adega_session=user-token'};
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async(path,options)=>{
+    calls++;
+    assert.match(path,/rpc\/adega_cash_report$/);
+    assert.equal(options.headers.Authorization,'Bearer user-token');
+    assert.deepEqual(JSON.parse(options.body),{p_start:'2026-12-01',p_end:'2027-01-01'});
+    return Response.json({sales:{count:0,total:0,grossProfit:0},receipts:[],entries:[],shifts:[]});
+  });
+  for(const invalid of ['?start=2026-02-31&end=2026-03-04','?start=2026-12-01&end=2027-01-02','?start=2026-12-01&end=2026-12-01']){
+    assert.equal((await worker.fetch(new Request(url+invalid,{headers}),env)).status,400);
+  }
+  assert.equal((await worker.fetch(new Request(url+query,{headers}),env)).status,200);
+  assert.equal(calls,1);
+});

@@ -347,8 +347,7 @@ function receivablesModal(){
     if(await saveCommand('receive_sale',{id,payment,amount,...(payment==='Dinheiro'?{cashShiftId:shift.id}:{})},form)){
       modal.close();
       const sale = db.movements.find(m=>m.saleId===id);
-      const expected=document.querySelector('#pos-expected');
-      if(expected) expected.textContent=money(db.cashExpected);
+      document.querySelector('#pos-checkout')?.adegaRefresh?.();
       if(sale) showReceipt(sale);
       toast('Recebimento registrado.');
     } else document.querySelector('#form-error').textContent=form.adegaError;
@@ -366,25 +365,6 @@ function counterModal(title,body,submitLabel,onSubmit){
   form.querySelector('button[type=submit]').textContent=submitLabel;
   form.onsubmit=event=>{event.preventDefault();onSubmit(form,modal);};
   modal.showModal();
-}
-function cashShiftModal(){
-  const shift=(db.cashShifts || []).find(row=>!row.closed_at);
-  const recent=(db.cashShifts || []).find(row=>row.closed_at);
-  const details=shift?`<p>Inicial <strong>${money(shift.opening)}</strong> · Esperado <strong>${money(db.cashExpected)}</strong></p>
-    <button type="button" class="secondary" id="cash-entry-open">Registrar entrada, saída ou devolução</button>`:'';
-  const previous=recent?`<p>Último fechamento em ${date(recent.closed_at)}. Esperado ${money(recent.expected)}, contado ${money(recent.counted)}, diferença ${money(recent.counted-recent.expected)}.</p>`:'';
-  counterModal(shift?'Fechar caixa':'Abrir caixa',details+field(shift?'Valor contado (R$)':'Valor inicial (R$)','amount','','number','required min="0" step="0.01"')+previous,
-    shift?'Confirmar fechamento':'Confirmar abertura',async(form,modal)=>{
-      const amount=form.elements.amount.valueAsNumber;
-      if(!Number.isFinite(amount)) return;
-      if(await saveCommand(shift?'cash_close':'cash_open',{amount,...(shift?{id:shift.id}:{})},form)){
-        modal.close();render();toast(shift?'Fechamento registrado.':'Caixa aberto.');
-      } else document.querySelector('#form-error').textContent=form.adegaError;
-    });
-  if(shift) document.querySelector('#cash-entry-open').onclick=()=>{
-    document.querySelector('#modal').close();
-    cashEntriesModal(shift);
-  };
 }
 function recoverNoteLine(line){
   if(!line || !['unit','pack'].includes(line.mode) || typeof line.id!=='string' || !Number.isSafeInteger(line.quantity) || line.quantity<1) return null;
@@ -469,7 +449,11 @@ function pointOfSale(){
         <div class="pos-tools actions" role="group" aria-label="Funções do caixa">
           <button class="secondary" id="pos-shift" type="button">${shift?'Fechar caixa':'Abrir caixa'}</button>
           <button class="secondary" id="pos-new-product" type="button">Cadastrar produto</button>
-          <span class="pos-balance" id="pos-balance"${shift?'':' hidden'}>Saldo esperado <strong id="pos-expected">${shift?money(db.cashExpected):''}</strong></span>
+          <div class="pos-balance" id="pos-balance"${shift?'':' hidden'} aria-live="polite">
+            <span>Fundo de troco <strong id="pos-opening"></strong></span>
+            <span>Vendas do turno <strong id="pos-shift-sales"></strong></span>
+            <span>Dinheiro esperado <strong id="pos-expected"></strong></span>
+          </div>
         </div>
         <div class="pos-final actions">
           <button id="pos-clear" class="secondary" type="button" hidden>${draft.suspendedId?'Sair da edição':'Limpar nota'}</button>
@@ -508,13 +492,21 @@ function pointOfSale(){
   const cart = find('#pos-cart');
   const feedback = find('#pos-feedback');
   const items = draft.items;
+  function paintShift(){
+    find('#pos-balance').hidden = !shift;
+    if(!shift) return;
+    const sales=cashShiftSales(shift);
+    find('#pos-opening').textContent=money(shift.opening ?? 0);
+    find('#pos-shift-sales').textContent=money(sales.total);
+    find('#pos-expected').textContent=money(db.cashExpected ?? shift.opening ?? 0);
+  }
+  paintShift();
   form.adegaRefresh = ()=>{
     if(results.contains(document.activeElement)) return false;
     if(!catalogPanel.hidden) paintResults();
     shift = (db.cashShifts || []).find(row=>!row.closed_at);
     find('#pos-shift').textContent = shift?'Fechar caixa':'Abrir caixa';
-    find('#pos-balance').hidden = !shift;
-    find('#pos-expected').textContent = shift?money(db.cashExpected):'';
+    paintShift();
     const updatedCustomers = customerOptions();
     if(updatedCustomers!==displayedCustomers && !draft.pending){
       const select = form.elements.customerId;
@@ -842,13 +834,13 @@ function pointOfSale(){
     const party = draft.pending?.payload.party ?? form.elements.party.value.trim();
     if(!party){feedback.textContent='Informe o nome do cliente.';form.elements.party.focus();return;}
     const payment = draft.pending?.payload.payment ?? form.elements.payment.value;
-    if(!draft.pending && payment==='Dinheiro' && !shift){feedback.textContent='Abra o caixa antes de vender em dinheiro.';find('#pos-shift').focus();return;}
+    if(!draft.pending && !shift){feedback.textContent='Abra o caixa antes de finalizar a venda.';find('#pos-shift').focus();return;}
     const tender=payment==='Dinheiro' && draft.tender?Number(draft.tender):null;
     const total=items.reduce((sum,item)=>sum+item.quantity*Math.round(item.price*100),0)/100;
     if(!draft.pending && payment==='Dinheiro' && (tender===null || !Number.isFinite(tender) || tender<total)){
       feedback.textContent='Informe um valor recebido igual ou superior ao total.';form.elements.tender.focus();return;
     }
-    const payload = draft.pending?.payload ?? {party,payment,tender,suspendedId:draft.suspendedId,suspendedVersion:draft.suspendedVersion,customerId:draft.customerId,...(payment==='Dinheiro'?{cashShiftId:shift.id}:{}),items:items.map(({id,mode,quantity,price,packSize})=>({id,mode,quantity,price,...(mode==='pack'?{packSize}:{})}))};
+    const payload = draft.pending?.payload ?? {party,payment,tender,suspendedId:draft.suspendedId,suspendedVersion:draft.suspendedVersion,customerId:draft.customerId,cashShiftId:shift.id,items:items.map(({id,mode,quantity,price,packSize})=>({id,mode,quantity,price,...(mode==='pack'?{packSize}:{})}))};
     const command = await submitSaleAction('checkout',payload,form);
     if(!command) return;
     if(form.isConnected) render();
@@ -1078,7 +1070,7 @@ function movementCsv(list){
 }
 function movementHistory(){content.innerHTML=heading('Movimentações','O histórico de entradas e saídas da sua distribuidora.','<button class="secondary" id="export-csv">Exportar CSV ↓</button>')+`<div class="card"><div class="card-head"><h2>Histórico completo</h2><span class="badge">${db.movements.length} registros</span></div><div class="toolbar"><select id="type-filter" aria-label="Tipo de movimentação"><option value="">Todos os tipos</option><option value="sale">Vendas</option><option value="purchase">Compras</option><option value="opening">Estoque inicial</option></select><input type="date" id="from-date" aria-label="Data inicial"><input type="date" id="to-date" aria-label="Data final"></div><div id="history-table"></div></div>`;const filter=()=>{const type=document.querySelector('#type-filter').value;const from=document.querySelector('#from-date').value;const to=document.querySelector('#to-date').value;return [...db.movements].reverse().filter(m=>{const day=new Date(m.date);const local=[day.getFullYear(),String(day.getMonth()+1).padStart(2,'0'),String(day.getDate()).padStart(2,'0')].join('-');return(!type||m.type===type)&&(!from||local>=from)&&(!to||local<=to)})};document.querySelectorAll('.toolbar input,.toolbar select').forEach(el=>el.onchange=()=>document.querySelector('#history-table').innerHTML=movementTable(filter()));document.querySelector('#history-table').innerHTML=movementTable(filter());document.querySelector('#export-csv').onclick=()=>download('Distribuidora-movimentacoes.csv',movementCsv(filter()),'text/csv;charset=utf-8') }
 function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function reports(){const sales=db.movements.filter(m=>m.type==='sale'&&!m.cancelledAt);const ranking=[...new Set(sales.map(m=>m.productId))].map(id=>({name:db.products.find(p=>p.id===id)?.name||sales.find(m=>m.productId===id).name,total:sales.filter(m=>m.productId===id).reduce((a,m)=>a+m.quantity,0)})).filter(p=>p.total).sort((a,b)=>b.total-a.total).slice(0,5);const days=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);const key=d.toLocaleDateString('pt-BR');return {label:d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}),value:sales.filter(m=>new Date(m.date).toLocaleDateString('pt-BR')===key).reduce((a,m)=>a+movementTotal(m),0)}});const max=Math.max(1,...days.map(d=>d.value));content.innerHTML=heading('Relatórios','Entenda os resultados e planeje os próximos passos.')+stats()+`<div class="grid"><div class="card"><div class="card-head"><div><h2>Vendas nos últimos 7 dias</h2><p>Receita diária em reais</p></div></div><div class="chart"><div class="chart-columns">${days.map(d=>`<div class="chart-column" style="height:${Math.max(1,d.value/max*100)}%" title="${d.label}: ${money(d.value)}"><span>${d.label}</span></div>`).join('')}</div></div></div><div class="card"><div class="card-head"><h2>Bebidas mais vendidas</h2></div>${ranking.length?ranking.map(p=>`<div class="bar-row"><div class="bar-label"><span>${esc(p.name)}</span><b>${p.total} un.</b></div><div class="bar"><span style="width:${p.total/ranking[0].total*100}%"></span></div></div>`).join(''):empty('Registre vendas para visualizar os destaques.')}</div></div><div class="card"><div class="card-head"><div><h2>Exportação de dados</h2><p>Baixe os registros exibidos pelo sistema em JSON. A recuperação do banco depende dos backups administrados no Supabase.</p></div><div class="actions"><button class="secondary" id="backup">Exportar dados ↓</button></div></div></div><div class="notice">Os indicadores consideram todo o histórico. Lucro bruto não inclui despesas operacionais, taxas ou impostos.</div>`;document.querySelector('#backup').onclick=()=>download('Distribuidora-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(db,null,2),'application/json')}
+function reports(){const sales=db.movements.filter(m=>m.type==='sale'&&!m.cancelledAt);const ranking=[...new Set(sales.map(m=>m.productId))].map(id=>({name:db.products.find(p=>p.id===id)?.name||sales.find(m=>m.productId===id).name,total:sales.filter(m=>m.productId===id).reduce((a,m)=>a+m.quantity,0)})).filter(p=>p.total).sort((a,b)=>b.total-a.total).slice(0,5);const days=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);const key=d.toLocaleDateString('pt-BR');return {label:d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}),value:sales.filter(m=>new Date(m.date).toLocaleDateString('pt-BR')===key).reduce((a,m)=>a+movementTotal(m),0)}});const max=Math.max(1,...days.map(d=>d.value));content.innerHTML=heading('Relatórios','Acompanhe o caixa e as vendas da distribuidora.')+cashReportPanel()+'<h2 class="report-overview-title">Resumo geral</h2>'+stats()+`<div class="grid"><div class="card"><div class="card-head"><div><h2>Vendas nos últimos 7 dias</h2><p>Receita diária em reais</p></div></div><div class="chart"><div class="chart-columns">${days.map(d=>`<div class="chart-column" style="height:${Math.max(1,d.value/max*100)}%" title="${d.label}: ${money(d.value)}"><span>${d.label}</span></div>`).join('')}</div></div></div><div class="card"><div class="card-head"><h2>Bebidas mais vendidas</h2></div>${ranking.length?ranking.map(p=>`<div class="bar-row"><div class="bar-label"><span>${esc(p.name)}</span><b>${p.total} un.</b></div><div class="bar"><span style="width:${p.total/ranking[0].total*100}%"></span></div></div>`).join(''):empty('Registre vendas para visualizar os destaques.')}</div></div><div class="card"><div class="card-head"><div><h2>Exportação de dados</h2><p>Baixe os registros exibidos pelo sistema em JSON. A recuperação do banco depende dos backups administrados no Supabase.</p></div><div class="actions"><button class="secondary" id="backup">Exportar dados ↓</button></div></div></div><div class="notice">O resumo geral usa todo o histórico. O lucro bruto considera o custo dos produtos.</div>`;document.querySelector('#backup').onclick=()=>download('Distribuidora-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(db,null,2),'application/json');connectCashReport();}
 function animatePage(){if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;for(const element of [content]){if(element.hidden||!element.animate)continue;element.getAnimations().forEach(animation=>animation.cancel());element.animate([{opacity:.35,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:280,easing:'cubic-bezier(.2,.7,.2,1)'});}}
 document.querySelector('#close-modal').onclick=document.querySelector('#cancel-modal').onclick=()=>document.querySelector('#modal').close();
 function render(){if(!authenticated){login();return}document.body.classList.remove('auth-mode');document.querySelector('#auth-root').hidden=true;const page=location.hash.slice(1)||'vendas';document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+page));({painel:panel,produtos:products,vendas:pointOfSale,compras:transaction,clientes:customers,historico:movementHistory,relatorios:reports}[page]||pointOfSale)();if(page!==renderedPage){renderedPage=page;animatePage();}}
