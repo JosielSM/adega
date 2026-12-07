@@ -180,12 +180,18 @@ function saleLines(sale){
 function salePaymentMethod(sale,payments=receivedFor(sale.saleId)){
   return sale.payment==='A receber' || !payments.length ? sale.payment : [...new Set(payments.map(payment=>payment.method))].join(' + ');
 }
-function showReceipt(sale){
+function cashChangeCents(tender,totalCents){
+  const amount=Number(tender);
+  return tender==null || tender==='' || !Number.isFinite(amount) || amount<0?null:Math.round(amount*100)-totalCents;
+}
+function showReceipt(sale,tender){
   const company = companyIdentity.name;
   const lines = saleLines(sale);
-  const total = lines.reduce((sum,line)=>sum+Math.round(movementTotal(line)*100),0)/100;
+  const totalCents = lines.reduce((sum,line)=>sum+Math.round(movementTotal(line)*100),0);
+  const total = totalCents/100;
   const payments = receivedFor(sale.saleId);
   const paymentMethod = salePaymentMethod(sale,payments);
+  const change = paymentMethod==='Dinheiro'?cashChangeCents(tender,totalCents):null;
   document.querySelector('#receipt-details').innerHTML = `
     <div class="receipt-header">
       <strong>${esc(company)}</strong>
@@ -207,6 +213,10 @@ function showReceipt(sale){
     }).join('')}</ul>
     <div class="receipt-total"><strong>Total</strong><strong>${money(total)}</strong></div>
     <p>${sale.payment==='A receber'?'Saldo a receber: '+money(outstanding({...sale,lineTotal:total})):'Pagamento: '+esc(paymentMethod || 'Não informado')}</p>
+    ${change!==null && change>=0?`<dl class="receipt-cash">
+      <div><dt>Dinheiro recebido</dt><dd>${money(tender)}</dd></div>
+      <div class="receipt-change"><dt>${change===0?'Pagamento exato':'Troco a devolver'}</dt><dd>${money(change/100)}</dd></div>
+    </dl>`:''}
     ${payments.map(p=>`<p>${date(p.received_at)} · ${esc(p.method)} · ${money(p.amount)}</p>`).join('')}
     ${sale.paidAt?`<p>Recebido em ${date(sale.paidAt)}</p>`:''}`;
   const dialog = document.querySelector('#sale-receipt');
@@ -438,10 +448,14 @@ function pointOfSale(){
         <label>Pagamento<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>A receber</option></select></label>
       </div>
       <div class="pos-totals">
-        <div class="pos-total"><span>Total a pagar</span><strong id="pos-total" aria-live="polite">${money(0)}</strong></div>
+        <div class="pos-amounts">
+          <div class="pos-total"><span>Total a pagar</span><strong id="pos-total" aria-live="polite">${money(0)}</strong></div>
+          <div id="pos-change-card" role="status" aria-atomic="true" hidden>
+            <span id="pos-change-label">Troco a devolver</span><strong id="pos-change">—</strong>
+          </div>
+        </div>
         <div id="pos-tender" hidden>
           ${field('Valor recebido (R$)','tender',draft.tender,'number','min="0" step="0.01" inputmode="decimal"')}
-          <div><span>Troco</span><strong id="pos-change" aria-live="polite"></strong></div>
         </div>
       </div>
       <p id="pos-feedback" role="alert"></p>
@@ -694,8 +708,13 @@ function pointOfSale(){
     const cashPayment=draft.payment==='Dinheiro';
     find('#pos-tender').hidden = !cashPayment;
     if(form.elements) form.elements.tender.disabled = !cashPayment || busy || Boolean(draft.pending);
-    const change=Math.round(Number(draft.tender)*100)-cents;
-    find('#pos-change').textContent=cashPayment && draft.tender!=='' && change>=0?money(change/100):'—';
+    const changeCard=find('#pos-change-card');
+    changeCard.hidden=!cashPayment;
+    const change=cashPayment && items.length?cashChangeCents(draft.tender,cents):null;
+    const changeState=change===null?'waiting':change<0?'short':change===0?'exact':'due';
+    changeCard.dataset.state=changeState;
+    find('#pos-change-label').textContent={waiting:'Troco a devolver',short:'Falta receber',exact:'Pagamento exato',due:'Troco a devolver'}[changeState];
+    find('#pos-change').textContent=change===null?'—':money(Math.abs(change)/100);
     const hasNote=hasCheckoutDraft(draft);
     const clear=find('#pos-clear');
     clear.hidden=!hasNote || Boolean(draft.pending);
@@ -845,7 +864,7 @@ function pointOfSale(){
     if(!command) return;
     if(form.isConnected) render();
     const lines = db.movements.filter(m=>m.saleId===command.requestId);
-    if(lines.length) showReceipt(lines[0]);
+    if(lines.length) showReceipt(lines[0],payload.tender);
     toast(payment==='A receber'?'Venda a receber registrada.':'Venda registrada.');
   };
   function resetDraft(){

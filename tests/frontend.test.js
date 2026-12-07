@@ -8,7 +8,7 @@ test('POS opens category searches in a dialog and keeps exact scans direct', asy
   const elements = new Map();
   const el = selector => {
     if(!elements.has(selector)) elements.set(selector,{
-      value:'',innerHTML:'',textContent:'',focus(){},select(){},contains(){return false;},
+      value:'',innerHTML:'',textContent:'',dataset:{},focus(){},select(){},contains(){return false;},
       showModal(){this.open=true;},close(){this.open=false;this.onclose?.();}
     });
     return elements.get(selector);
@@ -75,7 +75,7 @@ test('POS opens category searches in a dialog and keeps exact scans direct', asy
 test('interface sends commands and reuses request ID after connection failure', async () => {
   const elements = new Map();
   const el = key => {
-    if (!elements.has(key)) elements.set(key, { textContent: '', innerHTML: '', style: {}, focus() {}, contains() { return false; }, setAttribute() {}, showModal() { this.open = true; }, close() { this.open = false; }, querySelector() { return { disabled: false, focus() {} }; }, querySelectorAll() { return []; } });
+    if (!elements.has(key)) elements.set(key, { textContent: '', innerHTML: '', style: {}, dataset: {}, focus() {}, contains() { return false; }, setAttribute() {}, showModal() { this.open = true; }, close() { this.open = false; }, querySelector() { return { disabled: false, focus() {} }; }, querySelectorAll() { return []; } });
     return elements.get(key);
   };
   const calls = [];
@@ -149,6 +149,10 @@ test('interface sends commands and reuses request ID after connection failure', 
   vm.runInContext("showReceipt({name:'Bebida',party:'<Cliente>',payment:'Pix',quantity:2,price:8,date:new Date()})",context);
   assert.match(el('#receipt-details').innerHTML,/&lt;Cliente&gt;/);
   assert.match(el('#receipt-details').innerHTML,/16,00/);
+  assert.doesNotMatch(el('#receipt-details').innerHTML,/Troco a devolver/);
+  vm.runInContext("showReceipt({name:'Bebida',party:'Cliente',payment:'Dinheiro',quantity:2,price:8,date:new Date()},50)",context);
+  assert.match(el('#receipt-details').innerHTML,/Dinheiro recebido<\/dt><dd>R\$\s50,00/);
+  assert.match(el('#receipt-details').innerHTML,/Troco a devolver<\/dt><dd>R\$\s34,00/);
   vm.runInContext("pointOfSale()",context);
   assert.equal(el('#pos-save-note').hidden,true);
   assert.equal(el('#pos-finish').hidden,true);
@@ -218,7 +222,7 @@ test('interface sends commands and reuses request ID after connection failure', 
 
   el('#pos-checkout').isConnected=true;
   el('#pos-checkout').elements={
-    party:{value:'',focus(){}},customerId:{value:''},tender:{value:''},payment:{value:'Pix'}
+    party:{value:'',focus(){}},customerId:{value:''},tender:{value:'',focus(){}},payment:{value:'Pix'}
   };
   vm.runInContext("db.products[0].pack_size=6;pointOfSale()",context);
   el('#pos-search').value='Bebida';
@@ -259,6 +263,28 @@ test('interface sends commands and reuses request ID after connection failure', 
   vm.runInContext(`resumeOpenNote('${editedNote.id}');pointOfSale()`,context);
   assert.match(el('#pos-cart').innerHTML,/<del><strong>Bebida/);
   assert.match(el('#pos-total').textContent,/40,00/);
+  const form=el('#pos-checkout');
+  const editField=(name,value)=>{
+    form.elements[name].value=value;
+    form.oninput({target:{name,value}});
+  };
+  editField('payment','Dinheiro');
+  assert.equal(el('#pos-change-card').hidden,false);
+  assert.equal(el('#pos-change-card').dataset.state,'waiting');
+  editField('tender','24.60');
+  assert.equal(el('#pos-change-label').textContent,'Falta receber');
+  assert.match(el('#pos-change').textContent,/15,40/);
+  const beforeShortPayment=calls.length;
+  await form.onsubmit({preventDefault(){}});
+  assert.equal(calls.length,beforeShortPayment);
+  editField('tender','40');
+  assert.equal(el('#pos-change-label').textContent,'Pagamento exato');
+  assert.match(el('#pos-change').textContent,/0,00/);
+  editField('tender','50');
+  assert.equal(el('#pos-change-label').textContent,'Troco a devolver');
+  assert.match(el('#pos-change').textContent,/10,00/);
+  editField('payment','Pix');
+  assert.equal(el('#pos-change-card').hidden,true);
   commandState={...fakeState,suspended:[]};
   await el('#pos-checkout').onsubmit({preventDefault(){}});
   const checkout=calls.at(-1);
