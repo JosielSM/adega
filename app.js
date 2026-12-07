@@ -919,8 +919,7 @@ function transaction(){
   const list = db.products.filter(p=>p.active);
   const normalize = value=>String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
   const queryElement = selector=>document.querySelector(selector);
-  content.innerHTML = heading('Repor estoque','Encontre o produto para registrar a entrada.',
-    '<button class="secondary" type="button" id="transaction-new-product">Cadastrar produto</button>')
+  content.innerHTML = heading('Repor estoque','Encontre o produto para registrar a entrada.')
     + (list.length?`<section class="card transaction-picker">
       <label>Pesquisar produto<input type="search" id="transaction-search" autocomplete="off" placeholder="Escaneie o código ou digite nome, marca ou categoria"></label>
       <p id="transaction-search-status" role="status"></p>
@@ -942,14 +941,11 @@ function transaction(){
         <p id="transaction-error" role="alert"></p>
         <div class="modal-actions"><button id="cancel-transaction" type="button" class="secondary">Cancelar</button><button type="submit">Confirmar reposição</button></div>
       </form>
-    </dialog>`:`<div class="card">${empty('Cadastre um produto antes de registrar movimentações.')}</div>`)
+    </dialog>`:`<div class="card">${empty('Use Cadastrar produtos no menu para adicionar o primeiro produto.')}</div>`)
     + `<div class="card" aria-labelledby="stock-attention-title">
       <div class="card-head"><h2 id="stock-attention-title">Atenção ao estoque</h2></div>
       <div id="stock-attention-rows">${stockAttentionRows()}</div>
     </div>`;
-  queryElement('#transaction-new-product').onclick = ()=>productModal(undefined,()=>{
-    if(location.hash==='#compras') transaction();
-  });
   if(!list.length) return;
 
   const dialog = queryElement('#transaction-entry');
