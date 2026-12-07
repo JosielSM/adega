@@ -9,7 +9,6 @@ let authenticated=false;
 let busy=false;
 let dataRevision=0;
 let renderedPage=null;
-let restockProductId=null;
 let checkoutDraft;
 let sessionGeneration=0;
 const checkoutStorageKey = 'adega.checkout.v1';
@@ -85,7 +84,6 @@ async function saveCommand(action,payload,source){
 function login(message=''){
   checkoutDraft=undefined;
   closeReceipt();
-  restockProductId=null;
   document.body.classList.add('auth-mode');
   document.querySelector('#auth-root').hidden=false;
   content.innerHTML='';
@@ -126,12 +124,6 @@ function cancelSaleModal(id){
  modal.showModal();document.querySelector('#cancel-modal').focus();
 }
 content.addEventListener?.('click',event=>{const receipt=event.target.closest('[data-receipt]');if(receipt){const sale=db.movements.find(m=>m.id===receipt.dataset.receipt&&m.type==='sale'&&!m.cancelledAt);if(sale)showReceipt(sale);return;}const button=event.target.closest('[data-cancel-sale]');if(button)cancelSaleModal(button.dataset.cancelSale);});
-content.addEventListener?.('click',event=>{
- const button=event.target.closest('[data-restock]');if(!button||!authenticated)return;
- const product=db.products.find(p=>p.id===button.dataset.restock&&p.active);if(!product)return;
- restockProductId=product.id;
- if(location.hash==='#compras')transaction();else location.hash='compras';
-});
 function compactList(items,limit,label){return items.slice(0,limit).join('')+(items.length>limit?`<details class="more-records"><summary>Ver mais ${items.length-limit} ${label}</summary>${items.slice(limit).join('')}</details>`:'')}
 function mobileProducts(list){return `<div class="mobile-records" aria-label="Lista de produtos">${compactList(list.map(p=>`<details class="record" data-record="${esc(p.id)}"><summary><span class="record-main"><strong>${esc(p.name)}</strong><span>${money(p.price)} · ${stockBreakdown(p)}</span></span>${p.active?stock(p):'<span class="pill out">Inativo</span>'}<span class="record-chevron" aria-hidden="true">⌄</span></summary><div class="record-body"><dl><div><dt>Categoria</dt><dd>${esc(p.category)}</dd></div><div><dt>Marca</dt><dd>${esc(p.brand||'Sem marca')}</dd></div><div><dt>Código</dt><dd>${esc(p.code||'Sem código')}</dd></div><div><dt>Custo</dt><dd>${money(p.cost)}</dd></div><div><dt>Venda por unidade</dt><dd>${money(p.price)}</dd></div>${p.pack_size>1?`<div><dt>${esc(p.pack_name)} (${p.pack_size} un.)</dt><dd>${p.pack_price?money(p.pack_price):'Preço não definido'}</dd></div>`:''}<div><dt>Estoque mínimo</dt><dd>${p.min} un.</dd></div></dl><div class="actions"><button class="secondary" data-edit="${p.id}">Editar produto</button><button class="secondary" data-toggle="${p.id}">${p.active?'Inativar':'Ativar'}</button><button class="danger" data-delete="${p.id}">Excluir produto</button></div><p class="record-hint">${p.active?'Inativar mantém o histórico e impede novas movimentações.':'Ative o produto para registrar compras e vendas.'}</p></div></details>`),8,'produtos')}</div>`}
 function mobileMovements(list){return `<div class="mobile-records" aria-label="Lista de movimentações">${compactList(list.map(m=>`<details class="record"><summary><span class="record-main"><strong>${esc(m.name)}</strong><span>${{sale:m.cancelledAt?'Venda cancelada':m.payment==='A receber'?'Venda em aberto':'Venda',purchase:'Compra',opening:'Estoque inicial'}[m.type]} · ${movementQuantity(m)}</span></span><strong class="record-total">${money(movementTotal(m))}</strong><span class="record-chevron" aria-hidden="true">⌄</span></summary><div class="record-body"><dl><div><dt>Data e hora</dt><dd>${date(m.date)}</dd></div>${m.itemCount>1?'':`<div><dt>Valor unitário</dt><dd>${money(m.price)}</dd></div>`}<div><dt>Quantidade</dt><dd>${movementQuantity(m)}</dd></div><div><dt>${m.type==='sale'?'Cliente':'Fornecedor'}</dt><dd>${esc(m.party||'Não informado')}</dd></div>${m.payment?`<div><dt>Pagamento</dt><dd>${esc(m.type==='sale'?salePaymentMethod(m):m.payment)}</dd></div>`:''}</dl><div class="actions">${saleAction(m)}</div><p class="record-hint">${m.cancelledAt?'Quantidade devolvida ao estoque.':'Movimentação registrada. Cancelamentos preservam o histórico.'}</p></div></details>`),3,'movimentações')}</div>`}
@@ -154,8 +146,7 @@ function groupedMovements(list){
   for(const row of sales.values()) if(row.itemCount>1) row.name = `Venda com ${row.itemCount} itens`;
   return rows;
 }
-function movementTable(list,alreadyGrouped=false){if(!alreadyGrouped)list=groupedMovements(list);if(!list.length)return empty('Registre uma compra ou venda para acompanhar suas movimentações.');return mobileMovements(list)+`<div class="table-wrap desktop-records"><table><thead><tr><th>PRODUTO / DATA</th><th>TIPO</th><th>QUANTIDADE</th><th>TOTAL</th><th>PAGAMENTO</th><th>AÇÕES / STATUS</th></tr></thead><tbody>${list.map(m=>`<tr><td class="product-name">${esc(m.name)}<small>${date(m.date)}${m.party?' · '+esc(m.party):''}</small></td><td><span class="pill ${m.type==='sale'?'':'low'}">${{sale:m.cancelledAt?'Venda cancelada':m.payment==='A receber'?'Venda em aberto':'Venda',purchase:'Compra',opening:'Estoque inicial'}[m.type]}</span></td><td>${movementQuantity(m)}</td><td>${money(movementTotal(m))}</td><td>${esc(m.type==='sale'?salePaymentMethod(m) || '—':'—')}</td><td>${saleAction(m)}</td></tr>`).join('')}</tbody></table></div>`}
-function panel(){const low=db.products.filter(p=>p.active&&p.stock<=p.min);content.innerHTML=heading('Seu negócio em um olhar','Acompanhe os números e cuide do que mais importa.','<a href="#vendas"><button>＋ Nova venda</button></a>')+stats()+`<div class="grid"><div class="card"><div class="card-head"><div><h2>Movimentações recentes</h2><p>As últimas entradas e saídas da sua distribuidora</p></div><a class="text-link" href="#historico">Ver todas ↗</a></div>${movementTable(groupedMovements([...db.movements].reverse()).slice(0,5),true)}</div><div><div class="card"><div class="card-head"><div><h2>Atenção ao estoque</h2><p>Produtos que precisam de reposição</p></div><span class="badge">${low.length} itens</span></div>${low.length?low.map(p=>`<div class="bar-row"><div class="bar-label"><span>${esc(p.name)}</span><div class="restock-actions"><b>${stockBreakdown(p)}</b><button class="secondary small" data-restock="${p.id}" aria-label="Repor estoque de ${esc(p.name)}">Repor estoque</button></div></div></div>`).join('')+'<div class="card-head"><a class="text-link" href="#compras">Registrar reposição ↗</a></div>':empty('Nenhum produto com estoque baixo.')}</div><div class="notice">Um estoque organizado faz a diferença. Cadastre suas bebidas e registre cada entrada e saída.</div></div></div>`}
+function movementTable(list){list=groupedMovements(list);if(!list.length)return empty('Registre uma compra ou venda para acompanhar suas movimentações.');return mobileMovements(list)+`<div class="table-wrap desktop-records"><table><thead><tr><th>PRODUTO / DATA</th><th>TIPO</th><th>QUANTIDADE</th><th>TOTAL</th><th>PAGAMENTO</th><th>AÇÕES / STATUS</th></tr></thead><tbody>${list.map(m=>`<tr><td class="product-name">${esc(m.name)}<small>${date(m.date)}${m.party?' · '+esc(m.party):''}</small></td><td><span class="pill ${m.type==='sale'?'':'low'}">${{sale:m.cancelledAt?'Venda cancelada':m.payment==='A receber'?'Venda em aberto':'Venda',purchase:'Compra',opening:'Estoque inicial'}[m.type]}</span></td><td>${movementQuantity(m)}</td><td>${money(movementTotal(m))}</td><td>${esc(m.type==='sale'?salePaymentMethod(m) || '—':'—')}</td><td>${saleAction(m)}</td></tr>`).join('')}</tbody></table></div>`}
 function products(){content.innerHTML=heading('Produtos e estoque','Todas as suas bebidas, organizadas em um só lugar.','<button id="new-product">＋ Novo produto</button>')+`<div class="card"><div class="card-head"><h2>Catálogo de bebidas</h2><span class="badge">${db.products.length} produtos</span></div><div class="toolbar"><input id="search" aria-label="Buscar produto" placeholder="Buscar por nome, código ou marca…"><select id="category-filter" aria-label="Categoria"><option value="">Todas as categorias</option>${categories.map(c=>`<option>${c}</option>`).join('')}</select></div><div id="product-table"></div></div>`;document.querySelector('#new-product').onclick=()=>productModal();document.querySelector('#search').oninput=productRows;document.querySelector('#category-filter').onchange=productRows;productRows()}
 const categories=['Cervejas','Vinhos','Destilados','Espumantes','Refrigerantes','Águas','Energéticos','Sucos','Outros'];
 function productRows(){const q=document.querySelector('#search').value.toLowerCase();const category=document.querySelector('#category-filter').value;const list=db.products.filter(p=>(p.name+' '+p.code+' '+p.brand).toLowerCase().includes(q)&&(!category||p.category===category));document.querySelector('#product-table').innerHTML=list.length?mobileProducts(list)+`<div class="table-wrap desktop-records"><table><thead><tr><th>PRODUTO</th><th>MARCA</th><th>CÓDIGO DE BARRAS</th><th>CATEGORIA</th><th>CUSTO / UN.</th><th>VENDA / UN.</th><th>ESTOQUE</th><th>STATUS</th><th>AÇÕES</th></tr></thead><tbody>${list.map(p=>`<tr><td class="product-name">${esc(p.name)}</td><td>${esc(p.brand||'—')}</td><td>${esc(p.code||'—')}</td><td>${esc(p.category)}</td><td>${money(p.cost)}</td><td>${money(p.price)}${p.pack_size>1?`<br><small>${esc(p.pack_name)} (${p.pack_size} un.): ${p.pack_price?money(p.pack_price):'sem preço'}</small>`:''}</td><td>${stockBreakdown(p)}<br><small>Mínimo: ${p.min}</small></td><td>${p.active?stock(p):'<span class="pill out">Inativo</span>'}</td><td><div class="actions"><button class="secondary small" data-edit="${p.id}">Editar</button><button class="secondary small" data-toggle="${p.id}">${p.active?'Inativar':'Ativar'}</button><button class="danger small" data-delete="${p.id}">Excluir produto</button></div></td></tr>`).join('')}</tbody></table></div>`:empty('Cadastre uma bebida ou ajuste os filtros para começar.');document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>deleteProductModal(b.dataset.delete));document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>productModal(b.dataset.edit));document.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=async()=>{const p=db.products.find(p=>p.id===b.dataset.toggle);if(await saveCommand('set_active',{id:p.id,active:!p.active},b))productRows()})}
@@ -911,6 +902,18 @@ function pointOfSale(){
 }
 
 
+function stockAttentionRows(){
+  const low=db.products.filter(product=>product.active && product.stock<=product.min)
+    .sort((a,b)=>a.stock-b.stock || a.name.localeCompare(b.name,'pt-BR'));
+  if(!low.length) return '<p class="stock-attention-empty">Nenhum produto com estoque baixo.</p>';
+  return `<div class="table-wrap stock-attention-table"><table aria-labelledby="stock-attention-title"><thead><tr>
+    <th scope="col">Produto</th><th scope="col">Estoque atual</th><th scope="col">Estoque mínimo</th>
+    <th scope="col">Situação</th><th scope="col">Ação</th>
+  </tr></thead><tbody>${low.map(product=>`<tr><th scope="row">${esc(product.name)}</th>
+    <td>${stockBreakdown(product)}</td><td>${product.min} un.</td><td>${stock(product)}</td>
+    <td><button type="button" class="secondary small" data-pick-product="${esc(product.id)}" aria-label="Repor estoque de ${esc(product.name)}">Repor</button></td>
+  </tr>`).join('')}</tbody></table></div>`;
+}
 function transaction(){
   const type = 'purchase';
   const list = db.products.filter(p=>p.active);
@@ -939,7 +942,11 @@ function transaction(){
         <p id="transaction-error" role="alert"></p>
         <div class="modal-actions"><button id="cancel-transaction" type="button" class="secondary">Cancelar</button><button type="submit">Confirmar reposição</button></div>
       </form>
-    </dialog>`:`<div class="card">${empty('Cadastre um produto antes de registrar movimentações.')}</div>`);
+    </dialog>`:`<div class="card">${empty('Cadastre um produto antes de registrar movimentações.')}</div>`)
+    + `<div class="card" aria-labelledby="stock-attention-title">
+      <div class="card-head"><h2 id="stock-attention-title">Atenção ao estoque</h2></div>
+      <div id="stock-attention-rows">${stockAttentionRows()}</div>
+    </div>`;
   queryElement('#transaction-new-product').onclick = ()=>productModal(undefined,()=>{
     if(location.hash==='#compras') transaction();
   });
@@ -954,13 +961,15 @@ function transaction(){
   const price = queryElement('#unit-price');
   const search = queryElement('#transaction-search');
   const results = queryElement('#transaction-results');
+  const alerts = queryElement('#stock-attention-rows');
   const status = queryElement('#transaction-search-status');
   const error = queryElement('#transaction-error');
   let packSize = 1;
   let purchaseShift;
   form.adegaRefresh = ()=>{
-    if(results.contains(document.activeElement)) return false;
+    if(results.contains(document.activeElement) || alerts.contains(document.activeElement)) return false;
     displayResults();
+    alerts.innerHTML = stockAttentionRows();
     return true;
   };
   const selectedProduct = ()=>db.products.find(p=>p.id===prod.value && p.active);
@@ -1015,7 +1024,7 @@ function transaction(){
     if(!dialog.open) dialog.showModal();
     queryElement('#quantity').focus();
   }
-  results.onclick = event=>{
+  results.onclick = alerts.onclick = event=>{
     const button = event.target.closest('[data-pick-product]');
     if(button) selectProduct(db.products.find(p=>p.id===button.dataset.pickProduct && p.active));
   };
@@ -1036,10 +1045,6 @@ function transaction(){
   displayResults();
   form.elements.mode.onchange = prod.onchange;
   form.oninput = total;
-  if(restockProductId){
-    selectProduct(list.find(p=>p.id===restockProductId));
-    restockProductId = null;
-  }
   form.onsubmit = async event=>{
     event.preventDefault();
     if(busy) return;
@@ -1062,6 +1067,7 @@ function transaction(){
       dialog.close();
       form.reset();
       displayResults();
+      alerts.innerHTML = stockAttentionRows();
       toast('Reposição registrada e estoque atualizado.');
       queryElement('#transaction-search').focus();
     } else error.textContent = form.adegaError;
@@ -1089,7 +1095,17 @@ function download(name,data,type){const url=URL.createObjectURL(new Blob([data],
 function reports(){const sales=db.movements.filter(m=>m.type==='sale'&&!m.cancelledAt);const ranking=[...new Set(sales.map(m=>m.productId))].map(id=>({name:db.products.find(p=>p.id===id)?.name||sales.find(m=>m.productId===id).name,total:sales.filter(m=>m.productId===id).reduce((a,m)=>a+m.quantity,0)})).filter(p=>p.total).sort((a,b)=>b.total-a.total).slice(0,5);const days=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);const key=d.toLocaleDateString('pt-BR');return {label:d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}),value:sales.filter(m=>new Date(m.date).toLocaleDateString('pt-BR')===key).reduce((a,m)=>a+movementTotal(m),0)}});const max=Math.max(1,...days.map(d=>d.value));content.innerHTML=heading('Relatórios','Acompanhe o caixa e as vendas da distribuidora.')+cashReportPanel()+'<h2 class="report-overview-title">Resumo geral</h2>'+stats()+`<div class="grid"><div class="card"><div class="card-head"><div><h2>Vendas nos últimos 7 dias</h2><p>Receita diária em reais</p></div></div><div class="chart"><div class="chart-columns">${days.map(d=>`<div class="chart-column" style="height:${Math.max(1,d.value/max*100)}%" title="${d.label}: ${money(d.value)}"><span>${d.label}</span></div>`).join('')}</div></div></div><div class="card"><div class="card-head"><h2>Bebidas mais vendidas</h2></div>${ranking.length?ranking.map(p=>`<div class="bar-row"><div class="bar-label"><span>${esc(p.name)}</span><b>${p.total} un.</b></div><div class="bar"><span style="width:${p.total/ranking[0].total*100}%"></span></div></div>`).join(''):empty('Registre vendas para visualizar os destaques.')}</div></div><div class="card"><div class="card-head"><div><h2>Exportação de dados</h2><p>Baixe os registros exibidos pelo sistema em JSON. A recuperação do banco depende dos backups administrados no Supabase.</p></div><div class="actions"><button class="secondary" id="backup">Exportar dados ↓</button></div></div></div><div class="notice">O resumo geral usa todo o histórico. O lucro bruto considera o custo dos produtos.</div>`;document.querySelector('#backup').onclick=()=>download('Distribuidora-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(db,null,2),'application/json');connectCashReport();}
 function animatePage(){if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;for(const element of [content]){if(element.hidden||!element.animate)continue;element.getAnimations().forEach(animation=>animation.cancel());element.animate([{opacity:.35,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:280,easing:'cubic-bezier(.2,.7,.2,1)'});}}
 document.querySelector('#close-modal').onclick=document.querySelector('#cancel-modal').onclick=()=>document.querySelector('#modal').close();
-function render(){if(!authenticated){login();return}document.body.classList.remove('auth-mode');document.querySelector('#auth-root').hidden=true;const page=location.hash.slice(1)||'vendas';document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+page));({painel:panel,produtos:products,vendas:pointOfSale,compras:transaction,clientes:customers,historico:movementHistory,relatorios:reports}[page]||pointOfSale)();if(page!==renderedPage){renderedPage=page;animatePage();}}
+function render(){
+  if(!authenticated){login();return;}
+  const page=location.hash.slice(1)||'vendas';
+  if(page==='painel'){location.replace('#compras');return;}
+  document.body.classList.remove('auth-mode');
+  document.querySelector('#auth-root').hidden=true;
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+page));
+  const view={produtos:products,vendas:pointOfSale,compras:transaction,clientes:customers,historico:movementHistory,relatorios:reports}[page]||pointOfSale;
+  view();
+  if(page!==renderedPage){renderedPage=page;animatePage();}
+}
 document.querySelector('#profile-signout').onclick=async()=>{
   if(busy)return;
   const draft=checkoutDraft ??= loadCheckoutDraft();

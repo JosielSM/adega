@@ -5,6 +5,8 @@ import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
 
 test('POS opens category searches in a dialog and keeps exact scans direct', async () => {
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  assert.doesNotMatch(html,/href="#painel"/);
   const elements = new Map();
   const el = selector => {
     if(!elements.has(selector)) elements.set(selector,{
@@ -116,7 +118,14 @@ test('interface sends commands and reuses request ID after connection failure', 
   hold=false;
   assert.equal(vm.runInContext('db.products.length',context),0,'response from prior account must never replace current data');
   el('#transaction-form').elements={mode:{value:'unit',querySelector:()=>({disabled:false})},quantity:{value:'3'}};
-  vm.runInContext("db.products=[{id:'pack-product',name:'Bebida',code:'001234',active:true,stock:24,pack_size:6,cost:6.666667,price:8,pack_price:40}];transaction('purchase')",context);
+  vm.runInContext("db.products=[{id:'pack-product',name:'Bebida',code:'001234',active:true,stock:24,min:24,pack_size:6,cost:6.666667,price:8,pack_price:40}];transaction()",context);
+  assert.match(el('#content').innerHTML,/Atenção ao estoque/);
+  assert.match(el('#content').innerHTML,/Estoque baixo/);
+  el('#stock-attention-rows').onclick({target:{closest:()=>({dataset:{pickProduct:'pack-product'}})}});
+  assert.equal(el('#transaction-product').value,'pack-product');
+  assert.equal(el('#transaction-entry').open,true);
+  el('#cancel-transaction').onclick();
+  el('#transaction-form').elements.quantity.value='3';
   el('#transaction-product').value='pack-product';el('#transaction-product').onchange();
   assert.equal(el('#unit-price').value,6.67,'suggested unit cost must fit the cent precision of the form');
   el('#transaction-form').elements.mode.value='pack';el('#transaction-form').elements.mode.onchange();
@@ -134,6 +143,7 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.equal(el('#transaction-form').adegaRefresh(),true);
   assert.equal(el('#transaction-search').value,'001234');
   assert.match(el('#transaction-results').innerHTML,/5 Caixa/);
+  assert.match(el('#stock-attention-rows').innerHTML,/Nenhum produto com estoque baixo/);
   let prevented = false;
   el('#transaction-search').onkeydown({key:'Enter',preventDefault(){prevented=true;}});
   assert.equal(prevented,true);
