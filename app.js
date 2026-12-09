@@ -12,9 +12,29 @@ let renderedPage=null;
 let checkoutDraft;
 let sessionGeneration=0;
 const checkoutStorageKey = 'adega.checkout.v1';
-const emptyCheckoutDraft = ()=>({items:[],removedItems:[],party:'',customerId:'',payment:'Pix',tender:'',suspendedId:'',suspendedVersion:null,pending:null});
+const emptyCheckoutDraft = ()=>({items:[],removedItems:[],party:'',customerId:'',payment:'Pix',tender:'',orderDiscount:0,payments:[],splitTender:null,suspendedId:'',suspendedVersion:null,pending:null});
 const hasCheckoutDraft = draft=>Boolean(draft && (draft.items.length || draft.removedItems?.length || draft.suspendedId || draft.pending));
-const noteLine = item=>({id:item.id,mode:item.mode,quantity:item.quantity,price:item.price,name:item.name,packLabel:item.label,...(item.mode==='pack'?{packSize:item.packSize}:{})});
+const noteLine = item=>({id:item.id,mode:item.mode,quantity:item.quantity,price:item.price,name:item.name,packLabel:item.label,...(item.mode==='pack'?{packSize:item.packSize}:{}),...(item.discount?{discount:item.discount}:{})});
+const cents = value=>Math.round(Number(value ?? 0)*100);
+const lineSubtotal = item=>item.quantity*cents(item.price);
+function checkoutTotals(items,orderDiscount=0){
+  const subtotal=items.reduce((sum,item)=>sum+lineSubtotal(item),0);
+  const discount=items.reduce((sum,item)=>sum+cents(item.discount),cents(orderDiscount));
+  return {subtotal,discount,total:subtotal-discount};
+}
+function discountError(items,orderDiscount){
+  const invalid=items.find(item=>cents(item.discount)>lineSubtotal(item));
+  if(invalid) return 'Confira o desconto de '+invalid.name+'.';
+  if(checkoutTotals(items,orderDiscount).total<=0) return 'O total após os descontos deve ser maior que zero.';
+  return '';
+}
+function checkoutLineAmount(item){
+  return money((lineSubtotal(item)-cents(item.discount))/100)+
+    (item.discount?`<small>−${money(item.discount)} de desconto</small>`:'');
+}
+function paymentBalance(payments,total){
+  return total-payments.reduce((sum,payment)=>sum+cents(payment.amount),0);
+}
 function loadCheckoutDraft(){
   if(!db.accountId) return;
   try {
@@ -168,6 +188,9 @@ function closeReceipt(){
 function saleLines(sale){
   return sale.saleId?db.movements.filter(line=>line.saleId===sale.saleId):[sale];
 }
+function latestReceiptSale(){
+  return db.movements.findLast(line=>line.type==='sale' && !line.cancelledAt);
+}
 function salePaymentMethod(sale,payments=receivedFor(sale.saleId)){
   return sale.payment==='A receber' || !payments.length ? sale.payment : [...new Set(payments.map(payment=>payment.method))].join(' + ');
 }
@@ -178,11 +201,15 @@ function cashChangeCents(tender,totalCents){
 function showReceipt(sale,tender){
   const company = companyIdentity.name;
   const lines = saleLines(sale);
-  const totalCents = lines.reduce((sum,line)=>sum+Math.round(movementTotal(line)*100),0);
+  const totalCents = lines.reduce((sum,line)=>sum+cents(movementTotal(line)),0);
+  const itemDiscount=lines.reduce((sum,line)=>sum+cents(line.itemDiscount),0);
+  const orderDiscount=lines.reduce((sum,line)=>sum+cents(line.orderDiscount),0);
   const total = totalCents/100;
   const payments = receivedFor(sale.saleId);
   const paymentMethod = salePaymentMethod(sale,payments);
-  const change = paymentMethod==='Dinheiro'?cashChangeCents(tender,totalCents):null;
+  const split = sale.payment==='Dividido';
+  const cashPortion=split?cents(payments.find(p=>p.method==='Dinheiro')?.amount):paymentMethod==='Dinheiro'?totalCents:0;
+  const change = cashPortion>0?cashChangeCents(tender,cashPortion):null;
   document.querySelector('#receipt-details').innerHTML = `
     <div class="receipt-header">
       <strong>${esc(company)}</strong>
@@ -196,19 +223,25 @@ function showReceipt(sale,tender){
     </div>
     <ul class="receipt-items">${lines.map(line=>{
       const quantity = line.packCount || line.quantity;
-      const subtotal = movementTotal(line);
+      const subtotal = (cents(movementTotal(line))+cents(line.itemDiscount)+cents(line.orderDiscount))/100;
       return `<li><strong>${esc(line.name)}</strong><div>
         <span>${quantity} ${esc(line.packUnits>1?line.packLabel:'un.')} × ${money(subtotal/quantity)}</span>
         <strong>${money(subtotal)}</strong>
-      </div></li>`;
+      </div>${line.itemDiscount?`<div><span>Desconto do item</span><span>−${money(line.itemDiscount)}</span></div>`:''}</li>`;
     }).join('')}</ul>
+    ${itemDiscount || orderDiscount?`<dl class="receipt-breakdown">
+      <div><dt>Subtotal</dt><dd>${money((totalCents+itemDiscount+orderDiscount)/100)}</dd></div>
+      ${itemDiscount?`<div><dt>Descontos dos itens</dt><dd>−${money(itemDiscount/100)}</dd></div>`:''}
+      ${orderDiscount?`<div><dt>Desconto da venda</dt><dd>−${money(orderDiscount/100)}</dd></div>`:''}
+    </dl>`:''}
     <div class="receipt-total"><strong>Total</strong><strong>${money(total)}</strong></div>
-    <p>${sale.payment==='A receber'?'Saldo a receber: '+money(outstanding({...sale,lineTotal:total})):'Pagamento: '+esc(paymentMethod || 'Não informado')}</p>
+    <p>${sale.payment==='A receber'?'Saldo a receber: '+money(outstanding({...sale,lineTotal:total})):'Pagamento: '+esc(split?'Dividido':paymentMethod || 'Não informado')}</p>
+    ${split?`<dl class="receipt-breakdown">${payments.map(p=>`<div><dt>${esc(p.method)}</dt><dd>${money(p.amount)}</dd></div>`).join('')}</dl>`:''}
     ${change!==null && change>=0?`<dl class="receipt-cash">
       <div><dt>Dinheiro recebido</dt><dd>${money(tender)}</dd></div>
       <div class="receipt-change"><dt>${change===0?'Pagamento exato':'Troco a devolver'}</dt><dd>${money(change/100)}</dd></div>
     </dl>`:''}
-    ${payments.map(p=>`<p>${date(p.received_at)} · ${esc(p.method)} · ${money(p.amount)}</p>`).join('')}
+    ${split?'':payments.map(p=>`<p>${date(p.received_at)} · ${esc(p.method)} · ${money(p.amount)}</p>`).join('')}
     ${sale.paidAt?`<p>Recebido em ${date(sale.paidAt)}</p>`:''}`;
   const dialog = document.querySelector('#sale-receipt');
   const width = document.querySelector('#receipt-width');
@@ -224,9 +257,9 @@ function customers(){
   const registered = db.customers || [];
   const nameById = new Map(registered.map(customer=>[customer.id,customer.name]));
   const notes = (db.suspended || []).filter(note=>typeof note?.id==='string' && Array.isArray(note.payload?.items)).map(note=>{
-    const {party,customerId,items} = note.payload;
+    const {party,customerId,items,orderDiscount} = note.payload;
     const knownTotal = items.every(item=>Number.isSafeInteger(item?.quantity) && item.quantity>0 && Number.isFinite(item.price) && item.price>0);
-    const total = knownTotal?items.reduce((sum,item)=>sum+item.quantity*Math.round(item.price*100),0)/100:null;
+    const total = knownTotal?checkoutTotals(items,orderDiscount).total/100:null;
     const name = typeof party==='string'?party.trim():'';
     return {id:note.id,name:name || nameById.get(customerId) || 'Balcão',lines:items.length,total,updated:note.updated_at || note.created_at};
   }).sort((a,b)=>new Date(b.updated)-new Date(a.updated));
@@ -374,7 +407,7 @@ function recoverNoteLine(line){
   const price=Number(line.price ?? (isPack?product?.pack_price:product?.price) ?? 0);
   const packSize=Number(isPack?(line.packSize ?? product?.pack_size ?? 2):1);
   if(!Number.isFinite(price) || price<0 || !Number.isSafeInteger(packSize) || packSize<(isPack?2:1)) return null;
-  return {id:line.id,mode:line.mode,quantity:line.quantity,price,packSize,name:line.name || product?.name || 'Produto indisponível',label:line.packLabel || line.label || (isPack?(product?.pack_name || 'Caixa'):'Unidade')};
+  return {id:line.id,mode:line.mode,quantity:line.quantity,price,packSize,discount:line.discount || 0,name:line.name || product?.name || 'Produto indisponível',label:line.packLabel || line.label || (isPack?(product?.pack_name || 'Caixa'):'Unidade')};
 }
 function resumeOpenNote(id){
   if(busy) return;
@@ -386,12 +419,12 @@ function resumeOpenNote(id){
     }
     const note=(db.suspended || []).find(row=>row.id===id);
     if(!Array.isArray(note?.payload?.items)){toast('Nota em aberto indisponível.');return;}
-    const {items,removedItems,party,payment,customerId}=note.payload;
+    const {items,removedItems,party,payment,customerId,orderDiscount}=note.payload;
     const restoredItems=items.map(recoverNoteLine);
     if(restoredItems.some(item=>!item)){toast('Esta nota tem itens inválidos. Confira os dados no atendimento.');return;}
     checkoutDraft={
       ...emptyCheckoutDraft(),items:restoredItems,removedItems:Array.isArray(removedItems)?removedItems:[],party:String(party || ''),
-      payment:['Pix','Dinheiro','Cartão de débito','Cartão de crédito','A receber'].includes(payment)?payment:'Pix',
+      payment:[...cashPaymentMethods,'Dividido','A receber'].includes(payment)?payment:'Pix',orderDiscount:orderDiscount ?? 0,
       customerId:(db.customers || []).some(c=>c.id===customerId)?customerId:'',suspendedId:id,suspendedVersion:note.version ?? null
     };
   } else checkoutDraft=draft;
@@ -441,9 +474,13 @@ function pointOfSale(){
       <div class="pos-payment-fields">
         <label>Cliente cadastrado<select name="customerId" aria-label="Lista de clientes" data-picker-placeholder="Lista de clientes">${displayedCustomers}</select></label>
         ${field('Nome do cliente','party',draft.party,'text','maxlength="150" autocomplete="off" placeholder="Digite o nome"')}
-        <label>Pagamento<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>A receber</option></select></label>
+        <label>Pagamento<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option value="Dividido">Pagamento dividido</option><option>A receber</option></select></label>
       </div>
       <div class="pos-totals" role="group" aria-label="Totais do pagamento">
+        <dl id="pos-discount-summary" class="pos-money-details" hidden>
+          <div><dt>Subtotal</dt><dd id="pos-subtotal"></dd></div>
+          <div><dt>Descontos</dt><dd id="pos-discount-total"></dd></div>
+        </dl>
         <div class="pos-total"><span>Total a pagar</span><strong id="pos-total" aria-live="polite">${money(0)}</strong></div>
         <div id="pos-tender" hidden>
           ${field('Valor recebido (R$)','tender',draft.tender,'number','min="0" step="0.01" inputmode="decimal"')}
@@ -451,14 +488,23 @@ function pointOfSale(){
             <span id="pos-change-label">Troco a devolver</span><strong id="pos-change">—</strong>
           </div>
         </div>
+        <div id="pos-split-controls" hidden>
+          <span id="pos-split-status" role="status"></span>
+          <button id="pos-split" class="secondary small" type="button" aria-haspopup="dialog">Informar pagamentos</button>
+        </div>
       </div>
       <p id="pos-feedback" role="alert"></p>
       <div class="pos-action-bar">
         <div class="pos-tools actions" role="group" aria-label="Funções do caixa">
           <button class="secondary" id="pos-shift" type="button">${shift?'Fechar caixa':'Abrir caixa'}</button>
           <button class="secondary" id="pos-withdrawal" type="button">Sangria de caixa</button>
+          <details class="pos-more" id="pos-more">
+            <summary>Mais ações</summary>
+            <div class="pos-more-panel"><button class="secondary" id="pos-last-receipt" type="button" aria-haspopup="dialog">Reimprimir último comprovante</button></div>
+          </details>
         </div>
         <div class="pos-final actions">
+          <button id="pos-discount" class="secondary" type="button" aria-haspopup="dialog" hidden>Desconto</button>
           <button id="pos-clear" class="secondary" type="button" hidden>${draft.suspendedId?'Sair da edição':'Limpar nota'}</button>
           <button id="pos-save-note" class="secondary" type="button" hidden>Deixar em aberto</button>
           <button id="pos-finish" type="submit" aria-keyshortcuts="F9" title="Atalho F9" hidden>Finalizar venda</button>
@@ -495,7 +541,11 @@ function pointOfSale(){
   const cart = find('#pos-cart');
   const feedback = find('#pos-feedback');
   const items = draft.items;
+  const lastReceipt = find('#pos-last-receipt');
+  const updateLastReceipt = ()=>{lastReceipt.disabled=!latestReceiptSale();};
+  updateLastReceipt();
   form.adegaRefresh = ()=>{
+    updateLastReceipt();
     if(results.contains(document.activeElement)) return false;
     if(!catalogPanel.hidden) paintResults();
     shift = (db.cashShifts || []).find(row=>!row.closed_at);
@@ -543,6 +593,14 @@ function pointOfSale(){
   };
   find('#pos-shift').onclick=cashShiftModal;
   find('#pos-withdrawal').onclick=cashWithdrawalModal;
+  find('#pos-discount').onclick=openDiscounts;
+  find('#pos-split').onclick=openSplitPayment;
+  lastReceipt.onclick=()=>{
+    const sale=latestReceiptSale();
+    if(!sale) return;
+    find('#pos-more').open=false;
+    showReceipt(sale);
+  };
   find('#pos-clear').onclick=()=>{
     if(busy || draft.pending || !hasCheckoutDraft(draft)) return;
     if(!window.confirm(draft.suspendedId?'Sair da edição e descartar as alterações desde o último salvamento?':'Limpar os produtos desta nota?')) return;
@@ -563,8 +621,13 @@ function pointOfSale(){
     }
     const party=draft.pending?.payload.party ?? form.elements.party.value.trim();
     if(!party){feedback.textContent='Informe o nome do cliente para deixar a nota em aberto.';form.elements.party.focus();return;}
+    if(!draft.pending && items.length && (draft.orderDiscount || items.some(item=>item.discount))){
+      const error=discountError(items,draft.orderDiscount);
+      if(error){feedback.textContent=error;return;}
+    }
     const payload=draft.pending?.payload ?? {
       party,customerId:draft.customerId || null,payment:draft.payment,items:items.map(noteLine),removedItems:draft.removedItems,
+      ...(draft.orderDiscount?{orderDiscount:draft.orderDiscount}:{}),
       ...(draft.suspendedId?{id:draft.suspendedId,version:draft.suspendedVersion}:{})
     };
     if(await submitSaleAction('save_open_note',payload,event.currentTarget)){
@@ -576,6 +639,7 @@ function pointOfSale(){
     if(event.isComposing || event.defaultPrevented) return;
     if(event.key==='F2' || event.key==='Escape'){
       event.preventDefault();
+      find('#pos-more').open=false;
       setLookupOpen(false);
       search.focus();
       search.select?.();
@@ -672,7 +736,7 @@ function pointOfSale(){
       <tbody>${items.map((item,index)=>`<tr><td><strong>${esc(item.name)}</strong><small>${esc(item.label)}${item.mode==='pack'?` · ${esc(item.packSize)} un.`:''}</small></td>
         <td><input type="number" min="1" step="1" required value="${item.quantity}" data-quantity="${index}" title="F4 para editar a quantidade do último item" aria-label="Quantidade de ${esc(item.name)} em ${esc(item.label)}"></td>
         <td class="pos-unit-price">${money(item.price)}</td>
-        <td data-line-total>${money(item.quantity*item.price)}</td>
+        <td data-line-total>${checkoutLineAmount(item)}</td>
         <td><button type="button" class="secondary small" data-remove="${index}" aria-label="Remover ${esc(item.name)} em ${esc(item.label)}">×</button></td></tr>`).join('')}
         ${removed.map(item=>`<tr class="pos-removed">
           <td><del><strong>${esc(item.name)}</strong> · ${esc(item.label)}</del></td><td><del>${item.quantity}</del></td>
@@ -682,17 +746,36 @@ function pointOfSale(){
     updateTotal();
   }
   function updateTotal(){
-    const cents = items.reduce((sum,item)=>sum+item.quantity*Math.round(item.price*100),0);
-    find('#pos-total').textContent = money(cents/100);
+    const {subtotal,discount,total}=checkoutTotals(items,draft.orderDiscount);
+    const invalidDiscount=discount && discountError(items,draft.orderDiscount);
+    find('#pos-total').textContent = invalidDiscount?'—':money(total/100);
+    find('#pos-discount-summary').hidden = !discount;
+    find('#pos-subtotal').textContent = money(subtotal/100);
+    find('#pos-discount-total').textContent = '−'+money(discount/100);
+    const discountButton=find('#pos-discount');
+    discountButton.hidden = !items.length;
+    discountButton.disabled = busy || Boolean(draft.pending);
     const cashPayment=draft.payment==='Dinheiro';
     find('#pos-tender').hidden = !cashPayment;
     if(form.elements) form.elements.tender.disabled = !cashPayment || busy || Boolean(draft.pending);
     const changeCard=find('#pos-change-card');
-    const change=cashPayment && items.length?cashChangeCents(draft.tender,cents):null;
+    const change=cashPayment && items.length && !invalidDiscount?cashChangeCents(draft.tender,total):null;
     const changeState=change===null?'waiting':change<0?'short':change===0?'exact':'due';
     changeCard.dataset.state=changeState;
     find('#pos-change-label').textContent={waiting:'Troco a devolver',short:'Falta receber',exact:'Pagamento exato',due:'Troco a devolver'}[changeState];
     find('#pos-change').textContent=change===null?'—':money(Math.abs(change)/100);
+    const split=draft.payment==='Dividido';
+    find('#pos-split-controls').hidden = !split || !items.length;
+    find('#pos-split').disabled = busy || Boolean(draft.pending);
+    if(split){
+      const balance=paymentBalance(draft.payments,total);
+      const cash=draft.payments.find(payment=>payment.method==='Dinheiro');
+      const splitChange=cash?cashChangeCents(draft.splitTender ?? cash.amount,cents(cash.amount)):null;
+      find('#pos-split-status').textContent=invalidDiscount?'Confira os descontos.':
+        balance>0?'Falta distribuir '+money(balance/100):
+        balance<0?'Ajuste '+money(-balance/100)+' nos pagamentos.':
+        splitChange>0?'Troco a devolver '+money(splitChange/100):'Pagamentos conferidos';
+    }
     const hasNote=hasCheckoutDraft(draft);
     const clear=find('#pos-clear');
     clear.hidden=!hasNote || Boolean(draft.pending);
@@ -705,6 +788,109 @@ function pointOfSale(){
     finish.hidden=!hasNote;
     finish.disabled=busy || !items.length || draft.pending?.action==='save_open_note';
     finish.textContent=draft.pending?.action==='checkout'?'Confirmar situação da venda':draft.payment==='A receber'?'Finalizar a receber':'Finalizar venda';
+  }
+  const amountAttributes='min="0" max="999999999999.99" step="0.01" inputmode="decimal"';
+  function openDiscounts(){
+    if(busy || draft.pending || !items.length) return;
+    const body=`<div id="pos-discount-editor">
+      <div class="table-wrap pos-discount-lines"><table>
+        <thead><tr><th scope="col">Produto</th><th scope="col">Subtotal</th><th scope="col">Desconto (R$)</th></tr></thead>
+        <tbody>${items.map((item,index)=>`<tr>
+          <td>${esc(item.name)}<small>${item.quantity} × ${esc(item.label)}</small></td><td>${money(lineSubtotal(item)/100)}</td>
+          <td><input name="discount-${index}" type="number" aria-label="Desconto de ${esc(item.name)} em ${esc(item.label)}"
+            ${amountAttributes} value="${esc(item.discount || '')}"></td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+      ${field('Desconto na venda (R$)','orderDiscount',draft.orderDiscount || '','number',amountAttributes)}
+      <dl class="pos-money-details" aria-live="polite">
+        <div><dt>Subtotal</dt><dd id="discount-preview-subtotal"></dd></div>
+        <div><dt>Descontos</dt><dd id="discount-preview-discount"></dd></div>
+        <div><dt>Total a pagar</dt><dd id="discount-preview-total"></dd></div>
+      </dl>
+    </div>`;
+    const readDiscounts=editor=>items.map((item,index)=>({...item,discount:Number(editor.elements['discount-'+index].value)}));
+    counterModal('Descontos da venda',body,'Aplicar descontos',(editor,modal)=>{
+      const updated=readDiscounts(editor);
+      const orderDiscount=Number(editor.elements.orderDiscount.value);
+      const error=discountError(updated,orderDiscount);
+      if(error){find('#form-error').textContent=error;return;}
+      items.forEach((item,index)=>{item.discount=updated[index].discount;});
+      draft.orderDiscount=orderDiscount;
+      storeDraft();
+      modal.close();
+      feedback.textContent='';
+      paintCart();
+    });
+    const editor=find('#modal-form');
+    const preview=()=>{
+      const updated=readDiscounts(editor);
+      const orderDiscount=Number(editor.elements.orderDiscount.value);
+      const totals=checkoutTotals(updated,orderDiscount);
+      find('#discount-preview-subtotal').textContent=money(totals.subtotal/100);
+      find('#discount-preview-discount').textContent='−'+money(totals.discount/100);
+      find('#discount-preview-total').textContent=discountError(updated,orderDiscount)?'—':money(totals.total/100);
+      find('#form-error').textContent='';
+    };
+    find('#pos-discount-editor').oninput=preview;
+    preview();
+  }
+  function openSplitPayment(){
+    if(busy || draft.pending || !items.length) return;
+    const error=discountError(items,draft.orderDiscount);
+    if(error){feedback.textContent=error;return;}
+    const {total}=checkoutTotals(items,draft.orderDiscount);
+    const body=`<div id="pos-split-editor">
+      <p>Distribua o total entre pelo menos duas formas de pagamento.</p>
+      <div class="form-grid">${cashPaymentMethods.map((method,index)=>field(method+' (R$)','portion-'+index,
+        draft.payments.find(payment=>payment.method===method)?.amount ?? '','number',amountAttributes)).join('')}</div>
+      <div id="pos-split-tender" hidden>
+        ${field('Dinheiro entregue (R$)','cashTender',draft.splitTender ?? '','number',amountAttributes+' placeholder="Valor exato"')}
+      </div>
+      <dl class="pos-money-details" aria-live="polite">
+        <div><dt>Total a pagar</dt><dd>${money(total/100)}</dd></div>
+        <div><dt id="split-balance-label">Falta distribuir</dt><dd id="split-balance"></dd></div>
+        <div id="split-change-row" hidden><dt id="split-change-label">Troco a devolver</dt><dd id="split-change"></dd></div>
+      </dl>
+    </div>`;
+    const readPayments=editor=>cashPaymentMethods.map((method,index)=>({method,amount:Number(editor.elements['portion-'+index].value)}))
+      .filter(payment=>payment.amount>0);
+    counterModal('Pagamento dividido',body,'Confirmar pagamentos',(editor,modal)=>{
+      const payments=readPayments(editor);
+      if(payments.length<2 || paymentBalance(payments,total)!==0){
+        find('#form-error').textContent='Distribua o valor total entre pelo menos duas formas de pagamento.';
+        return;
+      }
+      const cash=payments.find(payment=>payment.method==='Dinheiro');
+      const tender=cash?(editor.elements.cashTender.value===''?null:editor.elements.cashTender.valueAsNumber):null;
+      if(cash && tender!==null && cents(tender)<cents(cash.amount)){
+        find('#form-error').textContent='O dinheiro entregue deve cobrir a parte em dinheiro.';
+        return;
+      }
+      draft.payments=payments;
+      draft.splitTender=tender;
+      storeDraft();
+      modal.close();
+      feedback.textContent='';
+      updateTotal();
+    });
+    const editor=find('#modal-form');
+    const preview=()=>{
+      const payments=readPayments(editor);
+      const balance=paymentBalance(payments,total);
+      const cash=payments.find(payment=>payment.method==='Dinheiro');
+      const tender=editor.elements.cashTender;
+      tender.disabled=!cash;
+      find('#pos-split-tender').hidden=!cash;
+      find('#split-change-row').hidden=!cash;
+      const change=cash?(cashChangeCents(tender.value,cents(cash.amount)) ?? 0):0;
+      find('#split-change-label').textContent=change<0?'Falta em dinheiro':'Troco a devolver';
+      find('#split-change').textContent=money(Math.abs(change)/100);
+      find('#split-balance-label').textContent=balance<0?'Valor acima do total':'Falta distribuir';
+      find('#split-balance').textContent=money(Math.abs(balance)/100);
+      find('#form-error').textContent='';
+    };
+    find('#pos-split-editor').oninput=preview;
+    preview();
   }
   function setQuantity(item, quantity){
     const product = activeProducts().find(p=>p.id===item.id);
@@ -785,7 +971,7 @@ function pointOfSale(){
     input.setCustomValidity(valid?'':feedback.textContent);
     if(!valid) return false;
     storeDraft();
-    input.closest('tr').querySelector('[data-line-total]').textContent = money(item.quantity*item.price);
+    input.closest('tr').querySelector('[data-line-total]').innerHTML = checkoutLineAmount(item);
     updateTotal();
     return true;
   }
@@ -798,6 +984,7 @@ function pointOfSale(){
     if(draft.removedItems.length>=200){feedback.textContent='A nota atingiu o limite de 200 linhas retiradas.';return;}
     draft.removedItems.push(noteLine(items[index]));
     items.splice(index,1);
+    if(!items.length) draft.orderDiscount=0;
     storeDraft();
     feedback.textContent = '';
     paintCart();
@@ -831,12 +1018,34 @@ function pointOfSale(){
     const party = draft.pending?.payload.party ?? (form.elements.party.value.trim() || 'Balcão');
     const payment = draft.pending?.payload.payment ?? form.elements.payment.value;
     if(!draft.pending && !shift){feedback.textContent='Abra o caixa antes de finalizar a venda.';find('#pos-shift').focus();return;}
-    const tender=payment==='Dinheiro' && draft.tender?Number(draft.tender):null;
-    const total=items.reduce((sum,item)=>sum+item.quantity*Math.round(item.price*100),0)/100;
-    if(!draft.pending && payment==='Dinheiro' && (tender===null || !Number.isFinite(tender) || tender<total)){
-      feedback.textContent='Informe um valor recebido igual ou superior ao total.';form.elements.tender.focus();return;
+    let tender=null;
+    if(!draft.pending){
+      const error=discountError(items,draft.orderDiscount);
+      if(error){feedback.textContent=error;find('#pos-discount').focus();return;}
+      const {total}=checkoutTotals(items,draft.orderDiscount);
+      if(payment==='Dinheiro'){
+        tender=draft.tender?Number(draft.tender):null;
+        if(tender===null || !Number.isFinite(tender) || cents(tender)<total){
+          feedback.textContent='Informe um valor recebido igual ou superior ao total.';form.elements.tender.focus();return;
+        }
+      }
+      if(payment==='Dividido'){
+        if(draft.payments.length<2 || paymentBalance(draft.payments,total)!==0){
+          openSplitPayment();
+          return;
+        }
+        const cash=draft.payments.find(payment=>payment.method==='Dinheiro');
+        if(cash) tender=draft.splitTender ?? cash.amount;
+      }
     }
-    const payload = draft.pending?.payload ?? {party,payment,tender,suspendedId:draft.suspendedId,suspendedVersion:draft.suspendedVersion,customerId:draft.customerId,cashShiftId:shift.id,items:items.map(({id,mode,quantity,price,packSize})=>({id,mode,quantity,price,...(mode==='pack'?{packSize}:{})}))};
+    const payload = draft.pending?.payload ?? {
+      party,payment,tender,suspendedId:draft.suspendedId,suspendedVersion:draft.suspendedVersion,customerId:draft.customerId,cashShiftId:shift.id,
+      ...(payment==='Dividido'?{payments:draft.payments}:{}),
+      ...(draft.orderDiscount?{orderDiscount:draft.orderDiscount}:{}),
+      items:items.map(({id,mode,quantity,price,packSize,discount})=>({
+        id,mode,quantity,price,...(mode==='pack'?{packSize}:{}),...(discount?{discount}:{})
+      }))
+    };
     const command = await submitSaleAction('checkout',payload,form);
     if(!command) return;
     if(form.isConnected) render();

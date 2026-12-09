@@ -305,6 +305,9 @@ main section.transaction-picker { min-height: 0; padding: 18px 20px; }
 .receipt-items li div, .receipt-total { display: flex; justify-content: space-between; gap: 6px; }
 .receipt-items li div strong, .receipt-total strong { white-space: nowrap; }
 .receipt-total { margin-top: 9px; font-size: 1.2em; }
+.receipt-breakdown { margin: 8px 0; break-inside: avoid; }
+.receipt-breakdown > div { display: flex; justify-content: space-between; gap: 6px; }
+.receipt-breakdown dd { margin: 0; white-space: nowrap; }
 .receipt-cash { margin: 12px 0; padding: 10px 12px; border: 1px solid #d49b24; background: #fff1c5; color: #402a00; break-inside: avoid; }
 .receipt-cash > div { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
 .receipt-cash dd { margin: 0; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -506,6 +509,22 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 .pos-total { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; min-height: 58px; padding: 8px 10px; background: #15394d; color: #fff; }
 .pos-totals span { font-size: 14px; }
 .pos-totals strong { font-size: clamp(1.3rem, 2.5vw, 2.05rem); line-height: 1.16; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pos-money-details { margin: 0; padding: 6px 10px; font-size: 14px; }
+.pos-money-details > div { display: flex; justify-content: space-between; gap: 8px; }
+.pos-money-details > div[hidden] { display: none; }
+.pos-money-details dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+#pos-split-controls:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+}
+#pos-split-editor > .pos-money-details, #pos-discount-editor > .pos-money-details { margin-top: 8px; background: #edf3f7; }
+.pos-discount-lines { max-height: 38dvh; margin-bottom: 8px; }
+.pos-discount-lines td small { display: block; }
+.pos-discount-lines input { min-width: 90px; }
 #pos-tender:not([hidden]) {
   display: grid;
   grid-template-columns: repeat(2,minmax(0,1fr));
@@ -535,6 +554,19 @@ body:not(.auth-mode) dialog { border-radius:3px; }
   border-top: 1px solid var(--pos-line);
 }
 .pos-tools, .pos-final { align-items: center; gap: 6px; }
+.pos-more { position: relative; }
+.pos-more summary { padding: 7px 9px; border: 1px solid #b5c7d3; background: #f8fafc; color: #18394b; cursor: pointer; }
+.pos-more-panel {
+  position: absolute;
+  z-index: 2;
+  inset: auto auto calc(100% + 4px) 0;
+  width: max-content;
+  max-width: min(13rem, 56vw);
+  padding: 4px;
+  border: 1px solid #b5c7d3;
+  background: #fff;
+}
+.pos-more-panel button { width: 100%; }
 #pos-withdrawal { border-color: #dbbca5; background: #fff6ed; color: #754326; }
 #pos-withdrawal:hover { background: #f7e8da; }
 .pos-final { margin-inline-start: auto; }

@@ -107,6 +107,49 @@ test('open notes preserve their identity and withdrawn lines without affecting s
     assert.equal(state.suspended[0].id,olderId);
     assert.equal(state.suspended[0].payload.party,'Cliente antigo');
     assert.notEqual(state.suspended[0].version,null);
+
+    const splitId=randomUUID(),discountedNoteId=randomUUID();
+    const opened=await counter('cash_open',{amount:100});
+    const shiftId=opened.cashShifts.find(shift=>!shift.closed_at).id;
+    const discountedItems=[{...active,quantity:2,discount:1},active];
+    const note={party:'Ana',payment:'Dividido',items:discountedItems,orderDiscount:0.03};
+    state=await save(note,discountedNoteId);
+    assert.deepEqual(state.suspended.find(row=>row.id===discountedNoteId).payload.items,discountedItems);
+    assert.equal(state.suspended.find(row=>row.id===discountedNoteId).payload.orderDiscount,0.03);
+
+    const payments=[{method:'Pix',amount:8},{method:'Dinheiro',amount:5.97}];
+    const split={...note,payments,tender:10,cashShiftId:shiftId,suspendedId:discountedNoteId,suspendedVersion:discountedNoteId};
+    await assert.rejects(checkout({...split,payments:[payments[0],{method:'Pix',amount:5.97}]}),/Confira as formas/);
+    await assert.rejects(checkout({...split,payments:[payments[0],{method:'Dinheiro',amount:5}]}),/soma dos pagamentos/);
+    await assert.rejects(checkout({...split,tender:5.96}),/dinheiro recebido/);
+    await assert.rejects(checkout({...split,items:[{...active,discount:5.01}]}),/excede o subtotal/);
+    await assert.rejects(checkout({...split,orderDiscount:14}),/maior que zero/);
+    state=await read();
+    assert.equal(state.products[0].stock,19);
+    assert.equal(state.payments.length,0);
+    assert.ok(state.suspended.some(row=>row.id===discountedNoteId));
+
+    state=await checkout(split,splitId);
+    const lines=state.movements.filter(movement=>movement.saleId===splitId);
+    assert.deepEqual(lines.map(line=>line.lineTotal).sort(),[4.99,8.98]);
+    assert.equal(lines.find(line=>line.quantity===2).itemDiscount,1);
+    assert.deepEqual(lines.map(line=>line.orderDiscount).sort(),[0.01,0.02]);
+    assert.equal(state.cashExpected,105.97);
+    assert.equal(state.products[0].stock,16);
+    assert.equal(state.suspended.some(row=>row.id===discountedNoteId),false);
+    state=await checkout(split,splitId);
+    assert.deepEqual(state.payments.map(({method,amount})=>({method,amount})).sort((a,b)=>b.amount-a.amount),payments);
+    assert.equal(state.products[0].stock,16);
+
+    const report=(await db.query(`select public.adega_cash_report(
+      (now() at time zone 'America/Sao_Paulo')::date,
+      (now() at time zone 'America/Sao_Paulo')::date+1) as report`)).rows[0].report;
+    assert.deepEqual(report.receipts,[{method:'Dinheiro',amount:5.97},{method:'Pix',amount:13}]);
+    assert.deepEqual(report.sales,{count:2,total:18.97,grossProfit:10.97});
+    state=(await db.query('select public.adega_cancel_sale($1,$2) as state',[lines[0].id,randomUUID()])).rows[0].state;
+    assert.equal(state.cashExpected,105.97);
+    assert.equal(state.cashRefunds.find(refund=>refund.id===splitId).amount,5.97);
+    assert.equal(state.products[0].stock,19);
   }finally{
     await db.close();
   }
