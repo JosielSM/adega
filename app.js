@@ -451,6 +451,7 @@ function pointOfSale(){
       <div class="pos-action-bar">
         <div class="pos-tools actions" role="group" aria-label="Funções do caixa">
           <button class="secondary" id="pos-shift" type="button">${shift?'Fechar caixa':'Abrir caixa'}</button>
+          <button class="secondary" id="pos-withdrawal" type="button">Sangria de caixa</button>
           <button class="secondary" id="pos-new-product" type="button">Cadastrar produto</button>
           <div class="pos-balance" id="pos-balance"${shift?'':' hidden'} aria-live="polite">
             <span>Fundo de troco <strong id="pos-opening"></strong></span>
@@ -553,6 +554,7 @@ function pointOfSale(){
   };
   find('#pos-new-product').onclick = ()=>productModal(undefined,paintResults);
   find('#pos-shift').onclick=cashShiftModal;
+  find('#pos-withdrawal').onclick=cashWithdrawalModal;
   find('#pos-clear').onclick=()=>{
     if(busy || draft.pending || !hasCheckoutDraft(draft)) return;
     if(!window.confirm(draft.suspendedId?'Sair da edição e descartar as alterações desde o último salvamento?':'Limpar os produtos desta nota?')) return;

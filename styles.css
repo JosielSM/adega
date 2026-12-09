@@ -535,6 +535,8 @@ body:not(.auth-mode) dialog { border-radius:3px; }
   border-top: 1px solid var(--pos-line);
 }
 .pos-tools, .pos-final { align-items: center; gap: 6px; }
+#pos-withdrawal { border-color: #dbbca5; background: #fff6ed; color: #754326; }
+#pos-withdrawal:hover { background: #f7e8da; }
 .pos-balance:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .pos-balance span { white-space: nowrap; font-size: 13px; color: #405b6d; }
 .pos-balance strong { font-variant-numeric: tabular-nums; color: #17394f; }
@@ -573,6 +575,13 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 .cash-entry-history { max-height: 22dvh; }
 .cash-entry-history td { padding: 8px 10px; }
 .cash-entry-history td:nth-child(3) { white-space: normal; min-width: 120px; }
+.cash-withdrawals { max-height: 24dvh; border: 1px solid #dce4e9; }
+.cash-withdrawals thead { position: sticky; top: 0; }
+.cash-withdrawals :is(th,td) { padding: 8px 10px; }
+.cash-withdrawals td:nth-child(3) { white-space: normal; min-width: 8rem; overflow-wrap: anywhere; }
+.cash-withdrawals td:last-child { font-variant-numeric: tabular-nums; }
+#cash-report .cash-withdrawals { max-height: 36dvh; }
+.cash-withdrawal-form > h3 { margin: 16px 0 8px; }
 .cash-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,125px),1fr)); gap: 8px; margin: 10px 0 16px; }
 .cash-facts > div { padding: 10px 12px; border: 1px solid #dce4e9; background: #f2f6f8; }
 .cash-facts dt { color: #52697a; font-size: 13px; }

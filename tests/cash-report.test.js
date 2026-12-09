@@ -50,6 +50,8 @@ test('period report separates sales, receipts, drawer entries and closing snapsh
     assert.deepEqual(day.sales,{count:2,total:35,grossProfit:26});
     assert.deepEqual(day.receipts,[{method:'Dinheiro',amount:28},{method:'Pix',amount:15}]);
     assert.deepEqual(day.entries,[{kind:'withdrawal',amount:3}]);
+    assert.equal(day.withdrawals[0].reason,'Sangria');
+    assert.equal(day.withdrawals[0].purpose,null,'historical withdrawals need no category backfill');
     assert.equal(day.shifts[0].id,shift);
     assert.equal(day.shifts[0].expected,125);
     assert.equal(day.shifts[0].counted,124);
@@ -60,9 +62,37 @@ test('period report separates sales, receipts, drawer entries and closing snapsh
     const attempt={party:'Cliente',payment:'Pix',cashShiftId:shift,items:[{id:product,mode:'unit',quantity:1,price:10}]};
     await assert.rejects(db.query('select public.adega_checkout($1::jsonb,$2)',[JSON.stringify(attempt),randomUUID()]),/Abra ou confira o caixa/);
     await useAccount(other);
-    assert.deepEqual(await report('2026-12-07','2026-12-08'),{sales:{count:0,total:0,grossProfit:0},receipts:[],entries:[],shifts:[]});
+    assert.deepEqual(await report('2026-12-07','2026-12-08'),{sales:{count:0,total:0,grossProfit:0},receipts:[],entries:[],withdrawals:[],shifts:[]});
     await db.exec('reset role; set role anon');
     await assert.rejects(report('2026-12-07','2026-12-08'),/permission denied/);
+
+    await useAccount(owner);
+    const counter=async(action,payload,id=randomUUID())=>(await db.query(
+      'select public.adega_counter_command($1,$2::jsonb,$3) as state',[action,JSON.stringify(payload),id])).rows[0].state;
+    await counter('cash_open',{amount:100});
+    const [open]=(await db.query('select id from public.adega_cash_shifts where closed_at is null')).rows;
+    const withdrawal={shiftId:open.id,kind:'withdrawal',amount:25.50,reason:'  Produtos de limpeza  ',purpose:'expense'};
+    await assert.rejects(counter('cash_adjustment',{...withdrawal,shiftId:shift}),/caixa está fechado ou mudou/);
+    await assert.rejects(counter('cash_adjustment',{...withdrawal,amount:100.01}),/excede/);
+    await assert.rejects(counter('cash_adjustment',{...withdrawal,reason:'   '}),/motivo/);
+    await assert.rejects(counter('cash_adjustment',{...withdrawal,purpose:'invalid'}),/categoria/);
+    const operation=randomUUID();
+    const changed=await counter('cash_adjustment',withdrawal,operation);
+    assert.equal(changed.cashExpected,74.50);
+    const posted=changed.cashEntries.find(entry=>entry.id===operation);
+    assert.equal(posted.purpose,'expense');
+    assert.equal(posted.reason,'Produtos de limpeza');
+    assert.equal((await counter('cash_adjustment',withdrawal,operation)).cashExpected,74.50);
+    await counter('cash_close',{id:open.id,amount:74.50});
+    assert.equal(Number((await db.query('select expected from public.adega_cash_shifts where id=$1',[open.id])).rows[0].expected),74.50);
+    const [{start,end}]=(await db.query(`
+      select local_day::text as start,(local_day+1)::text as end
+      from (select ($1::timestamptz at time zone 'America/Sao_Paulo')::date as local_day) day`,[posted.created_at])).rows;
+    const daily=await report(start,end);
+    assert.deepEqual(daily.withdrawals.find(entry=>entry.purpose==='expense'),{
+      amount:25.50,reason:'Produtos de limpeza',purpose:'expense',created_at:posted.created_at
+    });
+    await assert.rejects(counter('cash_adjustment',withdrawal),/caixa está fechado ou mudou/);
   } finally {
     await db.close();
   }

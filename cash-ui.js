@@ -2,7 +2,8 @@
 
 const cashTimeZone='America/Sao_Paulo';
 const cashPaymentMethods=['Dinheiro','Pix','Cartão de débito','Cartão de crédito'];
-const cashEntryLabels={deposit:'Suprimentos',withdrawal:'Sangrias e compras',refund:'Devoluções em dinheiro'};
+const cashEntryLabels={deposit:'Suprimentos',withdrawal:'Saídas em dinheiro',refund:'Devoluções em dinheiro'};
+const cashWithdrawalPurposes={expense:'Despesa da loja',transfer:'Retirada para guardar',other:'Outra saída'};
 const cashDayFormatter = new Intl.DateTimeFormat('en-CA',{timeZone:cashTimeZone,year:'numeric',month:'2-digit',day:'2-digit'});
 const cashDateFormatter = new Intl.DateTimeFormat('pt-BR',{timeZone:cashTimeZone,dateStyle:'short',timeStyle:'short'});
 let cashReportSelection;
@@ -28,10 +29,27 @@ function cashDifference(counted,expected){
 function cashFacts(rows){
   return `<dl class="cash-facts">${rows.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${money(value)}</dd></div>`).join('')}</dl>`;
 }
+function cashShiftWithdrawals(shift){
+  return (db.cashEntries || []).filter(entry=>entry.shift_id===shift.id && entry.kind==='withdrawal');
+}
+function cashWithdrawalPurpose(entry){
+  return cashWithdrawalPurposes[entry.purpose] || 'Sem categoria';
+}
+const cashWithdrawalColumns=['Data e hora','Categoria','Motivo','Valor'];
+function cashWithdrawalTable(rows){
+  if(!rows.length) return '<p>Nenhuma saída em dinheiro registrada.</p>';
+  return `<div class="table-wrap cash-withdrawals"><table>
+    <thead><tr>${cashWithdrawalColumns.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(entry=>`<tr><td>${cashDateFormatter.format(new Date(entry.created_at))}</td>
+      <td>${esc(cashWithdrawalPurpose(entry))}</td><td>${esc(entry.reason)}</td><td>${money(entry.amount)}</td></tr>`).join('')}</tbody>
+  </table></div>`;
+}
 function cashShiftFacts(shift,expected){
   const {total,grossProfit}=cashShiftSales(shift);
+  const withdrawals=cashShiftWithdrawals(shift).reduce((sum,entry)=>sum+Math.round(entry.amount*100),0)/100;
   return cashFacts([
-    ['Fundo de troco',shift.opening],['Vendas do turno',total],['Lucro bruto do turno',grossProfit],['Dinheiro esperado',expected]
+    ['Fundo de troco',shift.opening],['Vendas do turno',total],['Lucro bruto do turno',grossProfit],
+    ['Saídas em dinheiro',withdrawals],['Dinheiro esperado',expected]
   ]);
 }
 function cashShiftModal(){
@@ -44,7 +62,7 @@ function cashShiftModal(){
   const lastClose=!shift && previous
     ? `<p>Último caixa fechado em ${cashDateFormatter.format(new Date(previous.closed_at))}. Dinheiro contado: <strong>${money(previous.counted)}</strong>.</p>`:'';
   const closingActions=shift
-    ? '<p id="cash-count-difference" role="status"></p><button type="button" class="secondary" id="cash-entry-open">Registrar suprimento, sangria ou devolução</button>'
+    ? '<p id="cash-count-difference" role="status"></p><button type="button" class="secondary" id="cash-entry-open">Registrar suprimento ou devolução</button>'
     : '';
   counterModal(shift?'Fechar caixa':'Abrir caixa',
     details+field(shift?'Dinheiro contado (R$)':'Fundo de troco (R$)','amount','','number','required min="0" step="0.01" inputmode="decimal"')+closingActions+lastClose,
@@ -72,13 +90,72 @@ function cashShiftModal(){
 }
 function showCashClosing(shift){
   const body=`<p>Fechado em ${cashDateFormatter.format(new Date(shift.closed_at))}.</p>`+cashShiftFacts(shift,shift.expected)+
-    cashFacts([['Dinheiro contado',shift.counted],['Diferença',cashDifference(shift.counted,shift.expected)]]);
+    cashFacts([['Dinheiro contado',shift.counted],['Diferença',cashDifference(shift.counted,shift.expected)]])+
+    '<h3>Detalhamento das saídas em dinheiro</h3>'+cashWithdrawalTable(cashShiftWithdrawals(shift));
   counterModal('Caixa fechado',body,'Ver relatório do dia',(_form,modal)=>{
     modal.close();
     cashReportSelection={period:'day',day:cashDay(shift.closed_at),month:cashDay(shift.closed_at).slice(0,7)};
     if(location.hash==='#relatorios') render();
     else location.hash='relatorios';
   });
+}
+
+function cashWithdrawalModal(){
+  if(busy) return;
+  const shift=(db.cashShifts || []).find(row=>!row.closed_at);
+  if(!shift){
+    cashShiftModal();
+    toast('Abra o caixa para registrar uma sangria.');
+    return;
+  }
+  const body=`
+    <div class="cash-withdrawal-form">
+      <p>Registre o dinheiro retirado da gaveta e o motivo da saída.</p>
+      <dl class="cash-facts">
+        <div><dt>Dinheiro esperado agora</dt><dd id="withdrawal-current"></dd></div>
+        <div><dt>Após a sangria</dt><dd id="withdrawal-after" role="status">—</dd></div>
+      </dl>
+      <div class="form-grid">
+        ${field('Valor da retirada (R$)','amount','','number','required min="0.01" step="0.01" inputmode="decimal"')}
+        <label>Categoria<select name="purpose">
+          ${Object.entries(cashWithdrawalPurposes).map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}
+        </select></label>
+      </div>
+      ${field('Motivo da retirada','reason','','text','required maxlength="150" placeholder="Ex.: compra de produtos de limpeza"')}
+      <h3>Saídas registradas neste turno</h3>
+      ${cashWithdrawalTable(cashShiftWithdrawals(shift))}
+    </div>`;
+  counterModal('Sangria de caixa',body,'Registrar sangria',async(form,modal)=>{
+    if(busy) return;
+    const amount=form.elements.amount.valueAsNumber;
+    const reason=form.elements.reason.value.trim();
+    if(!Number.isFinite(amount) || amount<=0) return;
+    const error=document.querySelector('#form-error');
+    if(!reason){
+      error.textContent='Informe o motivo da retirada.';
+      form.elements.reason.focus();
+      return;
+    }
+    error.textContent='';
+    const payload={kind:'withdrawal',purpose:form.elements.purpose.value,amount,reason,shiftId:shift.id};
+    if(await saveCommand('cash_adjustment',payload,form)){
+      modal.close();
+      render();
+      toast('Sangria registrada. Saldo do caixa atualizado.');
+    }else error.textContent=form.adegaError;
+  });
+  const amount=document.querySelector('#modal-form').elements.amount;
+  const current=document.querySelector('#withdrawal-current');
+  const after=document.querySelector('#withdrawal-after');
+  const refreshBalance=()=>{
+    const available=db.cashExpected ?? shift.opening;
+    const remaining=cashDifference(available,amount.valueAsNumber);
+    current.textContent=money(available);
+    after.textContent=!Number.isFinite(remaining)?'—':remaining<0?'Valor acima do saldo':money(remaining);
+  };
+  amount.oninput=refreshBalance;
+  refreshBalance();
+  amount.focus();
 }
 
 function cashReportPanel(){
@@ -133,6 +210,8 @@ function renderCashReport(report,range){
       <div><h3>Recebimentos por forma de pagamento</h3>${cashFacts(totals.receipts)}</div>
       <div><h3>Entradas e saídas da gaveta</h3>${cashFacts(totals.entries)}</div>
     </div>
+    <h3>Detalhamento das saídas em dinheiro</h3>
+    ${cashWithdrawalTable(report.withdrawals || [])}
     <h3>Turnos do caixa</h3>
     ${shifts?`<div class="table-wrap"><table><thead><tr>
       <th scope="col">Abertura</th><th scope="col">Fechamento</th><th scope="col">Fundo de troco</th>
@@ -155,6 +234,11 @@ function cashReportCsv(report,range){
       csvCell(shift.closed_at?cashDateFormatter.format(new Date(shift.closed_at)):'Em andamento'),
       decimal(shift.opening),decimal(shift.expected),decimal(shift.counted),
       shift.closed_at?decimal(cashDifference(shift.counted,shift.expected)):''
+    ]),
+    [],[csvCell('Detalhamento das saídas em dinheiro')],cashWithdrawalColumns.map(csvCell),
+    ...(report.withdrawals || []).map(entry=>[
+      csvCell(cashDateFormatter.format(new Date(entry.created_at))),
+      csvCell(cashWithdrawalPurpose(entry)),csvCell(entry.reason),decimal(entry.amount)
     ])
   ];
   return '\uFEFF'+rows.map(row=>row.join(';')).join('\r\n');
@@ -207,7 +291,7 @@ function cashEntriesModal(shift){
   const body = `
     <p>Saldo esperado <strong>${money(db.cashExpected)}</strong></p>
     <label>Tipo de movimento<select name="entryKind">
-      <option value="deposit">Suprimento</option><option value="withdrawal">Saída em dinheiro</option>
+      <option value="deposit">Suprimento</option>
       ${refunds.length?'<option value="refund">Devolução de venda cancelada</option>':''}
     </select></label>
     <div id="cash-refund-fields" hidden>
