@@ -435,7 +435,7 @@ function pointOfSale(){
       </div>
       <div class="pos-payment-fields">
         <label>Vincular cliente<select name="customerId">${displayedCustomers}</select></label>
-        ${field('Nome do cliente','party',draft.party,'text','maxlength="150" autocomplete="off" placeholder="Balcão"')}
+        ${field('Nome do cliente','party',draft.party,'text','maxlength="150" autocomplete="off"')}
         <label>Pagamento<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>A receber</option></select></label>
       </div>
       <div class="pos-totals" role="group" aria-label="Totais do pagamento">
