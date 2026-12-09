@@ -498,10 +498,7 @@ function pointOfSale(){
         <div class="pos-tools actions" role="group" aria-label="Funções do caixa">
           <button class="secondary" id="pos-shift" type="button">${shift?'Fechar caixa':'Abrir caixa'}</button>
           <button class="secondary" id="pos-withdrawal" type="button">Sangria de caixa</button>
-          <details class="pos-more" id="pos-more">
-            <summary>Mais ações</summary>
-            <div class="pos-more-panel"><button class="secondary" id="pos-last-receipt" type="button" aria-haspopup="dialog">Reimprimir último comprovante</button></div>
-          </details>
+          <button class="secondary" id="pos-last-receipt" type="button" aria-haspopup="dialog" title="Segunda via do último comprovante">Segunda via</button>
         </div>
         <div class="pos-final actions">
           <button id="pos-discount" class="secondary" type="button" aria-haspopup="dialog" hidden>Desconto</button>
@@ -598,7 +595,6 @@ function pointOfSale(){
   lastReceipt.onclick=()=>{
     const sale=latestReceiptSale();
     if(!sale) return;
-    find('#pos-more').open=false;
     showReceipt(sale);
   };
   find('#pos-clear').onclick=()=>{
@@ -639,7 +635,6 @@ function pointOfSale(){
     if(event.isComposing || event.defaultPrevented) return;
     if(event.key==='F2' || event.key==='Escape'){
       event.preventDefault();
-      find('#pos-more').open=false;
       setLookupOpen(false);
       search.focus();
       search.select?.();

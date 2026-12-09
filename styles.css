@@ -554,19 +554,6 @@ body:not(.auth-mode) dialog { border-radius:3px; }
   border-top: 1px solid var(--pos-line);
 }
 .pos-tools, .pos-final { align-items: center; gap: 6px; }
-.pos-more { position: relative; }
-.pos-more summary { padding: 7px 9px; border: 1px solid #b5c7d3; background: #f8fafc; color: #18394b; cursor: pointer; }
-.pos-more-panel {
-  position: absolute;
-  z-index: 2;
-  inset: auto auto calc(100% + 4px) 0;
-  width: max-content;
-  max-width: min(13rem, 56vw);
-  padding: 4px;
-  border: 1px solid #b5c7d3;
-  background: #fff;
-}
-.pos-more-panel button { width: 100%; }
 #pos-withdrawal { border-color: #dbbca5; background: #fff6ed; color: #754326; }
 #pos-withdrawal:hover { background: #f7e8da; }
 .pos-final { margin-inline-start: auto; }
