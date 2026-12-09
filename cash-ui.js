@@ -110,7 +110,7 @@ function cashWithdrawalModal(){
   }
   const body=`
     <div class="cash-withdrawal-form">
-      <p>Registre o dinheiro retirado da gaveta e o motivo da saída.</p>
+      <p>Registre o dinheiro retirado da gaveta.</p>
       <dl class="cash-facts">
         <div><dt>Dinheiro esperado agora</dt><dd id="withdrawal-current"></dd></div>
         <div><dt>Após a sangria</dt><dd id="withdrawal-after" role="status">—</dd></div>
@@ -121,21 +121,16 @@ function cashWithdrawalModal(){
           ${Object.entries(cashWithdrawalPurposes).map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}
         </select></label>
       </div>
-      ${field('Motivo da retirada','reason','','text','required maxlength="150" placeholder="Ex.: compra de produtos de limpeza"')}
+      ${field('Motivo da retirada (opcional)','reason','','text','maxlength="150"')}
       <h3>Saídas registradas neste turno</h3>
       ${cashWithdrawalTable(cashShiftWithdrawals(shift))}
     </div>`;
   counterModal('Sangria de caixa',body,'Registrar sangria',async(form,modal)=>{
     if(busy) return;
     const amount=form.elements.amount.valueAsNumber;
-    const reason=form.elements.reason.value.trim();
+    const reason=form.elements.reason.value.trim() || 'Não informado';
     if(!Number.isFinite(amount) || amount<=0) return;
     const error=document.querySelector('#form-error');
-    if(!reason){
-      error.textContent='Informe o motivo da retirada.';
-      form.elements.reason.focus();
-      return;
-    }
     error.textContent='';
     const payload={kind:'withdrawal',purpose:form.elements.purpose.value,amount,reason,shiftId:shift.id};
     if(await saveCommand('cash_adjustment',payload,form)){
