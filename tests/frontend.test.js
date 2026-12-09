@@ -193,8 +193,8 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.equal(vm.runInContext('checkoutDraft.items[0].price',context),8,'failed scan must not change the price without updating the screen');
   vm.runInContext("db.cashShifts=[{id:'shift-1',opening:50,opened_at:new Date(Date.now()-10000).toISOString(),closed_at:null}];db.cashExpected=100",context);
   assert.equal(el('#pos-checkout').adegaRefresh(),true);
-  assert.match(el('#pos-expected').textContent,/100,00/);
-  assert.match(el('#pos-opening').textContent,/50,00/);
+  assert.equal(el('#pos-shift').textContent,'Fechar caixa');
+  assert.doesNotMatch(el('#content').innerHTML,/Fundo de troco|Vendas do turno|Dinheiro esperado/);
   assert.match(el('#pos-total').textContent,/16,00/);
   await el('#pos-checkout').onsubmit({preventDefault(){}});
   assert.match(el('#pos-total').textContent,/20,00/);

@@ -537,9 +537,6 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 .pos-tools, .pos-final { align-items: center; gap: 6px; }
 #pos-withdrawal { border-color: #dbbca5; background: #fff6ed; color: #754326; }
 #pos-withdrawal:hover { background: #f7e8da; }
-.pos-balance:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.pos-balance span { white-space: nowrap; font-size: 13px; color: #405b6d; }
-.pos-balance strong { font-variant-numeric: tabular-nums; color: #17394f; }
 .pos-final { margin-inline-start: auto; }
 .pos-final button[hidden] { display: none; }
 #pos-finish { background: #145b75; }

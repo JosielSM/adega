@@ -457,11 +457,6 @@ function pointOfSale(){
         <div class="pos-tools actions" role="group" aria-label="Funções do caixa">
           <button class="secondary" id="pos-shift" type="button">${shift?'Fechar caixa':'Abrir caixa'}</button>
           <button class="secondary" id="pos-withdrawal" type="button">Sangria de caixa</button>
-          <div class="pos-balance" id="pos-balance"${shift?'':' hidden'} aria-live="polite">
-            <span>Fundo de troco <strong id="pos-opening"></strong></span>
-            <span>Vendas do turno <strong id="pos-shift-sales"></strong></span>
-            <span>Dinheiro esperado <strong id="pos-expected"></strong></span>
-          </div>
         </div>
         <div class="pos-final actions">
           <button id="pos-clear" class="secondary" type="button" hidden>${draft.suspendedId?'Sair da edição':'Limpar nota'}</button>
@@ -500,21 +495,11 @@ function pointOfSale(){
   const cart = find('#pos-cart');
   const feedback = find('#pos-feedback');
   const items = draft.items;
-  function paintShift(){
-    find('#pos-balance').hidden = !shift;
-    if(!shift) return;
-    const sales=cashShiftSales(shift);
-    find('#pos-opening').textContent=money(shift.opening ?? 0);
-    find('#pos-shift-sales').textContent=money(sales.total);
-    find('#pos-expected').textContent=money(db.cashExpected ?? shift.opening ?? 0);
-  }
-  paintShift();
   form.adegaRefresh = ()=>{
     if(results.contains(document.activeElement)) return false;
     if(!catalogPanel.hidden) paintResults();
     shift = (db.cashShifts || []).find(row=>!row.closed_at);
     find('#pos-shift').textContent = shift?'Fechar caixa':'Abrir caixa';
-    paintShift();
     const updatedCustomers = customerOptions();
     if(updatedCustomers!==displayedCustomers && !draft.pending){
       const select = form.elements.customerId;
