@@ -406,7 +406,12 @@ function pointOfSale(){
   const recovered = checkoutDraft?null:loadCheckoutDraft();
   const draft = checkoutDraft ??= recovered || emptyCheckoutDraft();
   const storeDraft = ()=>persistCheckoutDraft(draft,accountId);
-  const customerOptions = ()=>'<option value="">Digitar nome</option>'+(db.customers || []).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}${c.phone?' · '+esc(c.phone):''}</option>`).join('');
+  const customerOptions = ()=>{
+    const customers=db.customers || [];
+    return '<option value="">Digitar nome</option>'+(customers.length
+      ? customers.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}${c.phone?' · '+esc(c.phone):''}</option>`).join('')
+      : '<option disabled>Nenhum cliente cadastrado</option>');
+  };
   let displayedCustomers = customerOptions();
   const {name:brandName, logo:brandLogo} = companyIdentity;
   content.innerHTML = `<form id="pos-checkout" class="pos-terminal" aria-label="Vendas">
@@ -434,7 +439,7 @@ function pointOfSale(){
         </div>
       </div>
       <div class="pos-payment-fields">
-        <label>Vincular cliente<select name="customerId">${displayedCustomers}</select></label>
+        <label>Cliente cadastrado<select name="customerId" aria-label="Lista de clientes" data-picker-placeholder="Lista de clientes">${displayedCustomers}</select></label>
         ${field('Nome do cliente','party',draft.party,'text','maxlength="150" autocomplete="off"')}
         <label>Pagamento<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>A receber</option></select></label>
       </div>

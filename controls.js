@@ -8,9 +8,13 @@
   let active=null,month=new Date();
   function label(control){return control.getAttribute('aria-label')||control.labels?.[0]?.childNodes[0]?.textContent?.trim()||'Selecionar';}
   function sync(control,button){
-    const text=control.tagName==='SELECT'?control.selectedOptions[0]?.textContent||'Selecione':control.value?new Date(control.value+'T12:00:00').toLocaleDateString('pt-BR'):'Selecionar data';
+    const text=control.tagName==='SELECT'
+      ? ((!control.value && control.dataset.pickerPlaceholder) || control.selectedOptions[0]?.textContent || 'Selecione')
+      : control.value?new Date(control.value+'T12:00:00').toLocaleDateString('pt-BR'):'Selecionar data';
+    const title=label(control);
     if(button.querySelector('span').textContent!==text)button.querySelector('span').textContent=text;
-    if(button.disabled!==control.disabled)button.disabled=control.disabled;button.setAttribute('aria-label',label(control)+': '+text);
+    if(button.disabled!==control.disabled)button.disabled=control.disabled;
+    button.setAttribute('aria-label',title===text?title:title+': '+text);
     button.setAttribute('aria-required',String(control.required));
   }
   function choose(value){

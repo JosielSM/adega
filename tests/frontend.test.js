@@ -104,6 +104,8 @@ test('interface sends commands and reuses request ID after connection failure', 
   vm.runInContext(await readFile(new URL('../app.js', import.meta.url), 'utf8'), context);
   await new Promise(resolve => setImmediate(resolve));
   assert.match(el('#content').innerHTML, /<h1>Vendas<\/h1>/);
+  assert.match(el('#content').innerHTML,/aria-label="Lista de clientes"/);
+  assert.match(el('#content').innerHTML,/Nenhum cliente cadastrado/);
   fail = true;
   assert.equal(await vm.runInContext("globalThis.source={};saveCommand('movement',{id:'product',type:'sale',quantity:1,price:10},source)", context), false);
   fail = false;
@@ -321,4 +323,9 @@ test('interface sends commands and reuses request ID after connection failure', 
   await el('#pos-checkout').onsubmit({preventDefault(){}});
   assert.equal(calls.at(-1).action,'checkout');
   assert.equal(calls.at(-1).payload.party,'Balcão');
+  vm.runInContext("db.customers=[{id:'cliente-1',name:'Maria Souza',phone:'9999-0000'}];pointOfSale()",context);
+  assert.match(el('#content').innerHTML,/Maria Souza · 9999-0000/);
+  editField('customerId','cliente-1');
+  assert.equal(form.elements.party.value,'Maria Souza');
+  assert.equal(form.elements.party.readOnly,true);
 });
