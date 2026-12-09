@@ -3,7 +3,7 @@ function productPurchaseSummary(mode,quantity,size,cost){
  const factor=mode==='pack'?Number(size):1;
  return {units:Number(quantity)*factor,unitCost:Number(cost)/factor,totalCost:Number(quantity)*Number(cost)};
 }
-function productModal(id,onSaved=()=>products()){
+function productModal(id){
  const p=db.products.find(product=>product.id===id)||{name:'',brand:'',code:'',category:'Cervejas',min:5};
  const editing=!!id,packed=Number(p.pack_size)>1;
  const packNames=['Caixa','Grade','Fardo','Pack'];
@@ -106,7 +106,7 @@ function productModal(id,onSaved=()=>products()){
   }
   if(!data.name)return;
   if(await saveCommand(editing?'update_product':'create_product',{...data,...(imageEditor?.values()||{}),...(editing?{id}:{stock:quantity,stock_mode:isBox?'pack':'unit'})},form)){
-   modal.close();onSaved();toast(editing?'Produto atualizado.':'Produto cadastrado. Estoque calculado automaticamente.');
+   modal.close();products();toast(editing?'Produto atualizado.':'Produto cadastrado. Estoque calculado automaticamente.');
   }
  };
  modal.showModal();input(editing?'name':'code').focus();

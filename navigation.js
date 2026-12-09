@@ -28,15 +28,6 @@
       toggle.focus();
     }
   });
-  document.querySelector('#nav-register').onclick = () => {
-    if (!authenticated || busy) return;
-    close();
-    toggle.focus();
-    productModal(undefined, () => {
-      const screen = document.querySelector('#pos-checkout, #transaction-form');
-      if (!screen?.adegaRefresh?.()) render();
-    });
-  };
   document.querySelector('#nav-catalog').onclick=()=>{close();document.querySelector('#open-catalog-settings').click();};
   window.addEventListener('hashchange', close);
   const bottom = document.querySelector('#bottom-navigation');

@@ -360,18 +360,6 @@ body > .app-bar {
   min-height: 40px;
   padding: 8px 10px;
 }
-#navigation > button#nav-register {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  color: inherit;
-  background: transparent;
-  text-align: left;
-  font-weight: 400;
-  font-size: 17px;
-}
-#navigation > button#nav-register:hover { background: #ffffff0b; color: #fff; }
-#nav-register span { font-size: 14px; }
 #account-tools { border-top: 1px solid #ffffff25; padding-top: 5px; }
 #profile-toggle { min-width: 0; width: 100%; color: #f4f8fb; background: transparent; border: 0; }
 #profile-toggle span:last-child { margin-inline-start: auto; }
