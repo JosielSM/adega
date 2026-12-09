@@ -244,6 +244,10 @@ test('interface sends commands and reuses request ID after connection failure', 
   vm.runInContext("db.products[0].pack_size=6;pointOfSale()",context);
   el('#pos-search').value='Bebida';
   el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
+  const beforeBlankNote=calls.length;
+  await el('#pos-save-note').onclick({currentTarget:el('#pos-save-note')});
+  assert.equal(calls.length,beforeBlankNote);
+  assert.match(el('#pos-feedback').textContent,/Informe o nome.*nota em aberto/);
   el('#pos-checkout').elements.party.value='  Joana  ';
   const fakeState=vm.runInContext('db',context);
   fail=true;
@@ -306,8 +310,15 @@ test('interface sends commands and reuses request ID after connection failure', 
   await el('#pos-checkout').onsubmit({preventDefault(){}});
   const checkout=calls.at(-1);
   assert.equal(checkout.action,'checkout');
+  assert.equal(checkout.payload.party,'Joana');
   assert.equal(checkout.payload.cashShiftId,'shift-1','Pix checkout uses the open shift too');
   assert.equal(checkout.payload.suspendedId,savedNote.id);
   assert.equal(checkout.payload.suspendedVersion,editedNote.version);
   assert.deepEqual(checkout.payload.items.map(item=>item.mode),['pack'],'withdrawn units must be excluded from checkout');
+  el('#pos-search').value='001234';
+  el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
+  el('#pos-checkout').elements.party.value='   ';
+  await el('#pos-checkout').onsubmit({preventDefault(){}});
+  assert.equal(calls.at(-1).action,'checkout');
+  assert.equal(calls.at(-1).payload.party,'Balcão');
 });
