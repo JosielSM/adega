@@ -72,7 +72,7 @@ async function load(){
  const changed=reconcileCart(cart,products);if(changed)feedback.textContent='O catálogo mudou. Confira os itens e valores antes de continuar.';
  document.querySelector('.brand-scene').hidden=false;window.dispatchEvent(new Event('catalog-ready'));
  document.title=result.name+' · Catálogo';document.querySelector('#store-name').textContent=result.name;
- document.querySelector('#store-logo').src=/^data:image\/png;base64,/.test(result.logo)?result.logo:'/assets/logo.svg';
+ document.querySelector('#store-logo').src=/^data:image\/(?:png|webp);base64,/.test(result.logo)?result.logo:'/assets/logo.svg';
  const selected=category.value;category.replaceChildren(new Option('Todas',''));for(const name of [...new Set(products.map(p=>p.category))])category.add(new Option(name,name));category.value=selected;
  const shortcuts=document.querySelector('#category-shortcuts');shortcuts.replaceChildren();
  for(const name of ['',...new Set(products.map(p=>p.category))]){const button=node('button','','category-shortcut');button.type='button';button.dataset.category=name;button.setAttribute('aria-pressed',String(name===category.value));const icon=node('span','','category-icon');icon.setAttribute('aria-hidden','true');icon.innerHTML=categoryIcon(name);button.append(icon,node('span',name||'Todos'));button.onclick=()=>{category.value=name;render();};shortcuts.append(button);}shortcuts.hidden=false;

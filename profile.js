@@ -46,18 +46,21 @@
       if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 5*1024*1024) throw Error('Escolha PNG, JPG ou WebP de até 5 MB.');
       bitmap = await createImageBitmap(file);
       const canvas = document.createElement('canvas');
-      let logo;
-      // Preserve transparency and fit detailed artwork automatically instead of
-      // requiring the user to simplify their company identity.
-      for (const size of [192,160,128,96,64]) {
-        canvas.width = canvas.height = size;
+      const sourceSize = Math.max(bitmap.width,bitmap.height);
+      let logo = '';
+      for (const size of [448,384,320,256,192,128,96,64]) {
+        const edge = Math.min(sourceSize,size);
+        canvas.width = canvas.height = edge;
         const context = canvas.getContext('2d');
         context.imageSmoothingQuality = 'high';
-        const scale = Math.min(size/bitmap.width,size/bitmap.height);
-        context.drawImage(bitmap,(size-bitmap.width*scale)/2,(size-bitmap.height*scale)/2,bitmap.width*scale,bitmap.height*scale);
+        const scale = edge/sourceSize;
+        context.drawImage(bitmap,(edge-bitmap.width*scale)/2,(edge-bitmap.height*scale)/2,bitmap.width*scale,bitmap.height*scale);
         logo = canvas.toDataURL('image/png');
         if (logo.length <= 65536) break;
+        logo = canvas.toDataURL('image/webp',.86);
+        if (logo.length <= 65536) break;
       }
+      if (!logo || logo.length > 65536) throw Error('Não foi possível preparar a logo. Escolha uma imagem menor.');
       if (generation !== sessionGeneration) return;
       draftLogo = logo; preview.src = logo;
     } catch(error) {feedback.textContent = error.message || 'Não foi possível abrir a imagem.';}

@@ -405,7 +405,7 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 }
 .pos-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 3fr);
   gap: 8px;
   min-height: 0;
 }
@@ -415,12 +415,12 @@ body:not(.auth-mode) dialog { border-radius:3px; }
   background: #fff;
 }
 .pos-brand {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: center;
+  justify-items: center;
   gap: 12px;
-  padding: 52px 16px 12px;
+  padding: 52px 12px 12px;
   background: #17384e;
   border-color: #17384e;
   color: #fff;
@@ -428,8 +428,9 @@ body:not(.auth-mode) dialog { border-radius:3px; }
   overflow: hidden;
 }
 #pos-brand-logo {
-  width: min(100%, 212px, 28dvh);
+  width: min(100%, 326px, 42dvh);
   height: auto;
+  max-height: 100%;
   aspect-ratio: 1;
   object-fit: contain;
 }
@@ -559,7 +560,7 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 @media (max-width: 879px) {
   .pos-workspace { grid-template-columns: minmax(105px, .8fr) minmax(0, 2fr); }
   .pos-brand { padding: 52px 9px 9px; }
-  #pos-brand-logo { width: min(100%, 94px); }
+  #pos-brand-logo { width: min(100%, 166px); }
   #pos-cart { max-height: 34dvh; }
   .pos-console { grid-template-columns: minmax(0, 1fr); }
   .pos-totals { grid-column: auto; grid-row: auto; }
@@ -567,8 +568,8 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 }
 @media (max-width: 540px) {
   .pos-workspace { grid-template-columns: minmax(0, 1fr); }
-  .pos-brand { flex-direction: row; justify-content: flex-start; text-align: left; padding: 8px 8px 8px 56px; }
-  #pos-brand-logo { width: 64px; }
+  .pos-brand { display: flex; text-align: left; padding: 8px 8px 8px 56px; }
+  #pos-brand-logo { width: 76px; }
   .pos-payment-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pos-payment-fields > :last-child { grid-column: 1 / -1; max-width: 15rem; }
   .pos-action-bar, .pos-tools, .pos-final { flex-wrap: wrap; }

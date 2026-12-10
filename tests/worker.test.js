@@ -54,22 +54,27 @@ test('logout expires cookie', async () => {
 
 test('profile reads and updates only authenticated profile with no owner override', async t => {
   const calls=[];
+  const logo='data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEALmk0mk0iIiIiIgBoSygABc6zbAAA';
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     calls.push({url,options});
     assert.equal(options.headers.Authorization,'Bearer account-a');
     if(url.endsWith('/auth/v1/user'))return Response.json({email:'a@example.com',access_token:'never-expose'});
     assert.match(url,/rpc\/adega_profile_(get|save)$/);
-    if(url.endsWith('save'))assert.deepEqual(JSON.parse(options.body),{p_name:'Minha loja',p_logo:''});
+    if(url.endsWith('save')){
+      assert.deepEqual(JSON.parse(options.body),{p_name:'Minha loja',p_logo:logo});
+      return Response.json({companyName:'Minha loja',logo});
+    }
     return Response.json({companyName:'Minha loja',logo:''});
   });
   const headers={cookie:'adega_session=account-a'};
   const read=await worker.fetch(new Request('https://adega.example/api/profile',{headers}),env);
   assert.deepEqual(await read.json(),{email:'a@example.com',companyName:'Minha loja',logo:''});
-  const update=await worker.fetch(post('profile',{companyName:' Minha loja ',logo:'',owner_id:'account-b',role:'admin'},headers),env);
+  const update=await worker.fetch(post('profile',{companyName:' Minha loja ',logo,owner_id:'account-b',role:'admin'},headers),env);
   assert.equal(update.status,200);assert.equal(calls.length,4);
   assert.match(calls[2].url,/\/auth\/v1\/user$/);
   assert.match(calls[3].url,/adega_profile_save$/);
   assert.equal(update.headers.get('cache-control'),'no-store');
+  assert.equal((await update.json()).logo,logo);
 });
 test('an auth service failure does not persist a partial profile update', async t=>{
   t.mock.method(globalThis,'fetch',async(url)=>{

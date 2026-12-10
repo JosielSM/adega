@@ -3,6 +3,7 @@ import { validateCatalogCart } from './catalog-stock.js';
 import {requestSession,sessionHeaders} from './session.js';
 const COOKIE = 'adega_session';
 const LIMIT = 32 * 1024;
+const LOGO_DATA_URL = /^data:image\/(?:png;base64,iVBORw0KGgo|webp;base64,UklGR[A-Za-z0-9+/]{6}XRUJQ)[A-Za-z0-9+/]*={0,2}$/;
 
 class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -156,7 +157,7 @@ const router = {
         let data;
         if (request.method === 'POST') {
           data = await body(request, 96 * 1024);
-          if (typeof data.companyName !== 'string' || data.companyName.trim().length > 80 || typeof data.logo !== 'string' || data.logo.length > 65536 || (data.logo && !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(data.logo))) throw new ApiError(400, 'Informe um nome de até 80 caracteres e uma logo PNG válida de até 48 KB.');
+          if (typeof data.companyName !== 'string' || data.companyName.trim().length > 80 || typeof data.logo !== 'string' || data.logo.length > 65536 || (data.logo && !LOGO_DATA_URL.test(data.logo))) throw new ApiError(400, 'Informe um nome de até 80 caracteres e uma logo PNG ou WebP válida de até 48 KB.');
         }
         const user = await supabase(env, '/auth/v1/user', token, undefined, 'GET');
         const profile = data

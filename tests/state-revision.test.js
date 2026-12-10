@@ -24,7 +24,7 @@ test('the schema marker is public and state revisions track only the current acc
     const second = randomUUID();
     await db.query('insert into auth.users values($1),($2)',[first,second]);
     await db.exec('set role anon');
-    assert.equal((await db.query('select public.adega_schema_version() as version')).rows[0].version,21);
+    assert.equal((await db.query('select public.adega_schema_version() as version')).rows[0].version,22);
     await assert.rejects(db.query('select public.adega_state_revision()'),/permission denied/);
 
     async function asAccount(id){
