@@ -450,8 +450,7 @@ function pointOfSale(){
   content.innerHTML = `<form id="pos-checkout" class="pos-terminal" aria-label="Vendas">
     <div class="pos-workspace">
       <div class="pos-brand">
-        <img id="pos-brand-logo" src="${esc(brandLogo)}" alt="" width="240" height="240">
-        <strong id="pos-brand-name">${esc(brandName)}</strong>
+        <img id="pos-brand-logo" src="${esc(brandLogo)}" alt="${esc(brandName)}" width="240" height="240">
       </div>
       <div class="pos-items">
         <div class="pos-panel-title"><h1>${draft.suspendedId?'Editar nota em aberto':'Vendas'}</h1><span id="pos-count" aria-live="polite">0 itens</span></div>

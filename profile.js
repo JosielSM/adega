@@ -15,10 +15,11 @@
     const name = data?.companyName || defaultCompanyIdentity.name;
     const logo = data?.logo || defaultCompanyIdentity.logo;
     companyIdentity = {name,logo};
-    const checkoutBrand = document.querySelector('#pos-brand-name');
     const checkoutLogo = document.querySelector('#pos-brand-logo');
-    if(checkoutBrand) checkoutBrand.textContent = name;
-    if(checkoutLogo) checkoutLogo.src = logo;
+    if(checkoutLogo){
+      checkoutLogo.alt = name;
+      checkoutLogo.src = logo;
+    }
   }
   async function load() {
     if (loading || document.body.classList.contains('auth-mode')) return;
