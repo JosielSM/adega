@@ -1117,21 +1117,48 @@ function transaction(){
       <p id="transaction-search-status" role="status"></p>
       <div id="transaction-results" class="table-wrap" tabindex="0" aria-label="Resultados da pesquisa"></div>
     </section>
-    <dialog id="transaction-entry" aria-labelledby="transaction-selected">
-      <div class="modal-heading"><h2 id="transaction-selected"></h2><button id="close-transaction" class="icon-button" type="button" aria-label="Fechar reposição">×</button></div>
+    <dialog id="transaction-entry" aria-labelledby="transaction-title" aria-describedby="transaction-selected">
+      <div class="restock-heading">
+        <h2 id="transaction-title">Repor estoque</h2>
+        <button id="close-transaction" class="icon-button" type="button" aria-label="Fechar reposição">×</button>
+      </div>
       <form id="transaction-form">
         <input name="product" type="hidden" id="transaction-product">
-        <div class="form-grid">
-          <label>Movimentar em<select name="mode"><option value="unit">Unidades</option><option value="pack">Embalagens completas</option></select></label>
-          ${field('Quantidade','quantity',1,'number','required min="1" step="1" id="quantity" inputmode="numeric"')}
-          ${field('Custo por unidade ou embalagem (R$)','price','','number','required min="0.01" step="0.01" id="unit-price"')}
-          ${field('Fornecedor (opcional)','party','','text','maxlength="150"')}
+        <div class="restock-body">
+          <div class="restock-product">
+            <span>Produto selecionado</span>
+            <h3 id="transaction-selected"></h3>
+            <p id="restock-product-details"></p>
+          </div>
+          <div class="restock-grid">
+            <div class="restock-fields">
+              <fieldset class="purchase-choice" id="restock-mode-choice">
+                <legend>Como você comprou?</legend>
+                <label><input name="mode" type="radio" value="unit" checked><span><strong>Unidades avulsas</strong></span></label>
+                <label><input name="mode" type="radio" value="pack"><span><strong id="restock-pack-name"></strong><small id="restock-pack-detail"></small></span></label>
+              </fieldset>
+              <div class="restock-amounts">
+                <label><span id="restock-quantity-label">Quantidade de unidades</span><input name="quantity" type="number" value="1" required min="1" step="1" id="quantity" inputmode="numeric"></label>
+                <label><span id="restock-cost-label">Custo por unidade (R$)</span><input name="price" type="number" required min="0.01" step="0.01" id="unit-price" inputmode="decimal"></label>
+              </div>
+              ${field('Fornecedor (opcional)','party','','text','maxlength="150" autocomplete="off"')}
+              <label id="restock-cash-choice" hidden><input type="checkbox" name="paidFromCash" disabled><span>Pagar com dinheiro do caixa</span></label>
+            </div>
+            <div class="restock-summary">
+              <h3>Resumo da reposição</h3>
+              <dl aria-live="polite">
+                <div><dt>Estoque atual</dt><dd id="restock-current-stock">—</dd></div>
+                <div><dt>Entrada</dt><dd id="transaction-stock">—</dd></div>
+                <div class="restock-projected"><dt>Estoque após a entrada</dt><dd id="restock-projected-stock">—</dd></div>
+                <div class="restock-total"><dt>Total da compra</dt><dd id="transaction-total">—</dd></div>
+              </dl>
+            </div>
+          </div>
         </div>
-        <label id="restock-cash-choice" hidden><input type="checkbox" name="paidFromCash" disabled> Pagar reposição com dinheiro do caixa</label>
-        <div class="form-summary"><span>Total da compra</span><strong id="transaction-total">${money(0)}</strong></div>
-        <p id="transaction-stock" class="note" aria-live="polite"></p>
-        <p id="transaction-error" role="alert"></p>
-        <div class="modal-actions"><button id="cancel-transaction" type="button" class="secondary">Cancelar</button><button type="submit">Confirmar reposição</button></div>
+        <div class="restock-actions">
+          <p id="transaction-error" role="alert"></p>
+          <div class="modal-actions"><button id="cancel-transaction" type="button" class="secondary">Cancelar</button><button type="submit">Registrar entrada</button></div>
+        </div>
       </form>
     </dialog>`:`<div class="card">${empty('Abra Produtos e estoque para cadastrar o primeiro produto.')}</div>`)
     + `<div class="card" aria-labelledby="stock-attention-title">
@@ -1157,7 +1184,8 @@ function transaction(){
   const alerts = queryElement('#stock-attention-rows');
   const status = queryElement('#transaction-search-status');
   const error = queryElement('#transaction-error');
-  let packSize = 1;
+  let purchasePackSize = 1;
+  let purchasePrices;
   let purchaseShift;
   form.adegaRefresh = ()=>{
     if(results.contains(document.activeElement) || alerts.contains(document.activeElement)) return false;
@@ -1166,26 +1194,28 @@ function transaction(){
     return true;
   };
   const selectedProduct = ()=>db.products.find(p=>p.id===prod.value && p.active);
+  const unitCount = count=>count===1?'1 unidade':`${count} unidades`;
+  const packSize = ()=>form.elements.mode.value==='pack'?purchasePackSize:1;
   function total(){
     const selected = selectedProduct();
     const count = Number(form.elements.quantity.value);
-    const units = count*packSize;
-    queryElement('#transaction-total').textContent = money(Number(price.value)*count);
-    queryElement('#transaction-stock').textContent = selected?`${units} unidades serão adicionadas ao estoque. Saldo atual: ${selected.stock} unidades.`:'';
+    const validCount = Number.isSafeInteger(count) && count>0;
+    const units = count*packSize();
+    const cost = Number(price.value);
+    const validCost = Number.isFinite(cost) && cost>0;
+    queryElement('#restock-current-stock').textContent = selected?unitCount(selected.stock):'—';
+    queryElement('#transaction-stock').textContent = validCount?`+ ${unitCount(units)}`:'—';
+    queryElement('#restock-projected-stock').textContent = selected && validCount?unitCount(selected.stock+units):'—';
+    queryElement('#transaction-total').textContent = validCount && validCost?money(cents(cost)*count/100):'—';
   }
-  prod.onchange = ()=>{
-    const product = selectedProduct();
-    const mode = form.elements.mode;
-    const pack = mode.querySelector('[value=pack]');
-    pack.disabled = !(product?.pack_size>1);
-    pack.textContent = pack.disabled?'Embalagens completas':`${product.pack_name || 'Caixa'} com ${product.pack_size} unidades`;
-    if(pack.disabled) mode.value = 'unit';
-    const packed = mode.value==='pack';
-    packSize = packed?Number(product.pack_size):1;
-    if(!product) price.value = '';
-    else price.value = Math.round(product.cost*packSize*100)/100;
+  function updateMode(){
+    const mode = form.elements.mode.value;
+    const packed = mode==='pack';
+    queryElement('#restock-quantity-label').textContent = packed?'Quantidade de embalagens':'Quantidade de unidades';
+    queryElement('#restock-cost-label').textContent = packed?'Custo por embalagem (R$)':'Custo por unidade (R$)';
+    price.value = purchasePrices[mode];
     total();
-  };
+  }
   function matchingProducts(){
     const query = normalize((search.value || '').trim());
     return db.products.filter(p=>p.active && [p.name,p.brand,p.code,p.category].some(value=>normalize(value).includes(query)));
@@ -1199,11 +1229,13 @@ function transaction(){
   }
   function selectProduct(product){
     if(!product || busy) return;
-    if(prod.value!==product.id) {
-      form.elements.mode.value = 'unit';
-      form.elements.quantity.value = '1';
-    }
+    form.reset();
     prod.value = product.id;
+    purchasePackSize = Number(product.pack_size) || 1;
+    purchasePrices = {unit:cents(product.cost)/100,pack:cents(product.cost*purchasePackSize)/100};
+    queryElement('#restock-mode-choice').hidden = purchasePackSize<=1;
+    queryElement('#restock-pack-name').textContent = product.pack_name || 'Caixa';
+    queryElement('#restock-pack-detail').textContent = unitCount(purchasePackSize)+' por embalagem';
     purchaseShift = (db.cashShifts || []).find(row=>!row.closed_at);
     const paidFromCash = form.elements.paidFromCash;
     if(paidFromCash){
@@ -1212,10 +1244,14 @@ function transaction(){
       queryElement('#restock-cash-choice').hidden = !purchaseShift;
     }
     queryElement('#transaction-selected').textContent = product.name;
+    queryElement('#restock-product-details').textContent = [product.brand,product.code && `Código ${product.code}`].filter(Boolean).join(' · ');
     error.textContent = '';
-    prod.onchange();
+    updateMode();
     if(!dialog.open) dialog.showModal();
-    queryElement('#quantity').focus();
+    dialog.scrollTop = 0;
+    const quantity = queryElement('#quantity');
+    quantity.focus();
+    quantity.select();
   }
   results.onclick = alerts.onclick = event=>{
     const button = event.target.closest('[data-pick-product]');
@@ -1237,8 +1273,11 @@ function transaction(){
   };
   displayResults();
   focusSearch();
-  form.elements.mode.onchange = prod.onchange;
-  form.oninput = total;
+  form.onchange = event=>{if(event.target.name==='mode') updateMode();};
+  form.oninput = event=>{
+    if(event.target===price) purchasePrices[form.elements.mode.value] = price.value;
+    if(event.target===price || event.target.name==='quantity') total();
+  };
   form.onsubmit = async event=>{
     event.preventDefault();
     if(busy) return;
@@ -1248,13 +1287,14 @@ function transaction(){
     const unit = Number(price.value);
     if(!Number.isSafeInteger(quantity) || quantity<1 || !Number.isFinite(unit) || unit<=0) return;
     const mode = form.elements.mode.value;
-    if(mode==='pack' && Number(product.pack_size)!==packSize){
+    const factor = packSize();
+    if(mode==='pack' && Number(product.pack_size)!==factor){
       error.textContent = 'A embalagem mudou. Feche a reposição e selecione o produto novamente.';
       return;
     }
     const party = form.elements.party.value.trim();
     const cashShiftId = form.elements.paidFromCash?.checked?purchaseShift?.id:undefined;
-    const payload = {id:product.id,type,quantity,mode,price:unit,party,payment:'',...(mode==='pack'?{packSize}:{}),...(cashShiftId?{cashShiftId}:{})};
+    const payload = {id:product.id,type,quantity,mode,price:unit,party,payment:'',...(mode==='pack'?{packSize:factor}:{}),...(cashShiftId?{cashShiftId}:{})};
     error.textContent = '';
     if(await saveCommand('movement',payload,form)){
       if(!form.isConnected || location.hash!=='#compras') return;
