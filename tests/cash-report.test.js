@@ -107,3 +107,38 @@ test('cash report filters include leap day and use the local business day',async
   assert.equal(vm.runInContext("cashReportRange('day','2026-02-29')",context),null);
   assert.equal(vm.runInContext('cashDifference(124,125)',context),-1);
 });
+
+test('cash report exports preserve period amounts, classify expenses and distinguish open drawers',async()=>{
+  const report={
+    sales:{count:4,total:235.10,grossProfit:-6.20},
+    receipts:[{method:'Pix',amount:150.10},{method:'Dinheiro',amount:34.01}],
+    entries:[{kind:'withdrawal',amount:35.50}],
+    withdrawals:[
+      {created_at:'2026-12-12T04:43:00Z',purpose:'expense',reason:'Material de limpeza',amount:10.50},
+      {created_at:'2026-12-12T04:50:00Z',purpose:'transfer',reason:'Guardado',amount:25}
+    ],
+    shifts:[
+      {opened_at:'2026-12-12T03:00:00Z',closed_at:null,opening:100,expected:123.45,counted:null},
+      {opened_at:'2026-12-11T11:00:00Z',closed_at:'2026-12-11T22:00:00Z',opening:100,expected:120,counted:119.60}
+    ]
+  };
+  const context=vm.createContext({report});
+  vm.runInContext(await readFile(new URL('../cash-ui.js',import.meta.url),'utf8'),context);
+  const document=JSON.parse(vm.runInContext(
+    "JSON.stringify(cashReportDocument(report,cashReportRange('month','2026-12'),'Adega',new Date('2026-12-12T14:00:00Z')))",
+    context
+  ));
+  assert.equal(document.filename,'Adega-caixa-mes-2026-12');
+  assert.equal(document.company,'Adega');
+  assert.deepEqual(document.metrics.map(metric=>metric.value),[235.10,-6.20,184.11,10.50,-16.70,4]);
+  assert.equal(document.metrics[1].tone,'negative');
+  assert.deepEqual(document.sections[2].rows[0].slice(1),['Em andamento',100,123.45,null,null]);
+  assert.equal(document.sections[2].rows[1].at(-1),-0.40);
+  assert.deepEqual(document.sections[3].rows.map(row=>row.slice(1)),[
+    ['Despesa da loja','Material de limpeza',10.50],['Retirada para guardar','Guardado',25]
+  ]);
+  assert.equal(vm.runInContext(`
+    cashReportDocument({sales:{count:0,total:0,grossProfit:0},receipts:[],entries:[],shifts:[]},
+      cashReportRange('day','2026-12-12'),'Adega').sections.every(section=>section.rows.length===0 && section.empty)
+  `,context),true);
+});

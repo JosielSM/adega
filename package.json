@@ -11,6 +11,12 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.10",
+    "esbuild": "^0.28.2",
     "wrangler": "^4.151.1"
+  },
+  "dependencies": {
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
+    "write-excel-file": "^4.1.13"
   }
 }

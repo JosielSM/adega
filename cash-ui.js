@@ -163,7 +163,11 @@ function cashReportPanel(){
       <label id="cash-report-day"${period==='day'?'':' hidden'}>Data<input type="date" name="day" value="${esc(day)}"></label>
       <label id="cash-report-month"${period==='month'?'':' hidden'}>Mês de referência<input type="month" name="month" value="${esc(month)}"></label>
       <button type="submit">Gerar relatório</button>
-      <button type="button" id="cash-report-csv" class="secondary" disabled>Baixar CSV</button>
+      <div class="cash-report-downloads actions" role="group" aria-label="Baixar relatório do período">
+        <button type="button" id="cash-report-pdf" class="secondary" disabled>Baixar PDF</button>
+        <button type="button" id="cash-report-xlsx" class="secondary" disabled>Baixar Excel</button>
+        <button type="button" id="cash-report-csv" class="secondary" disabled>Baixar CSV</button>
+      </div>
     </form>
     <p id="cash-report-status" role="status"></p>
     <div id="cash-report-output"></div>
@@ -178,29 +182,96 @@ function cashReportRange(period,value){
   else end.setUTCDate(end.getUTCDate()+1);
   const label=new Intl.DateTimeFormat('pt-BR',period==='month'
     ? {timeZone:'UTC',month:'long',year:'numeric'}:{timeZone:'UTC',dateStyle:'long'}).format(new Date(start+'T00:00:00Z'));
-  return {start,end:end.toISOString().slice(0,10),label};
+  return {start,end:end.toISOString().slice(0,10),label,period};
+}
+const cashReportNote='O lucro bruto corresponde ao valor vendido menos o custo dos produtos vendidos. As despesas da loja são apresentadas separadamente.';
+const cashReceiptsNote='Os recebimentos são registrados na data do pagamento e podem incluir vendas de períodos anteriores.';
+const cashExpensesNote='O resultado após despesas registradas desconta do lucro bruto as saídas em dinheiro classificadas como Despesa da loja.';
+const cashShiftColumns=['Abertura','Fechamento','Fundo de troco','Dinheiro esperado','Dinheiro contado','Diferença'];
+function cashReportDate(value){
+  return cashDateFormatter.format(new Date(value));
+}
+function cashReportShiftRows(report){
+  return report.shifts.map(shift=>[
+    cashReportDate(shift.opened_at),
+    shift.closed_at?cashReportDate(shift.closed_at):'Em andamento',
+    shift.opening,shift.expected,shift.closed_at?shift.counted:null,
+    shift.closed_at?cashDifference(shift.counted,shift.expected):null
+  ]);
+}
+function cashReportWithdrawalRows(report){
+  return (report.withdrawals || []).map(entry=>[
+    cashReportDate(entry.created_at),cashWithdrawalPurpose(entry),entry.reason,entry.amount
+  ]);
 }
 function cashReportAmounts(report){
   const receiptAmount=method=>report.receipts.find(receipt=>receipt.method===method)?.amount ?? 0;
   const entryAmount=kind=>report.entries.find(entry=>entry.kind===kind)?.amount ?? 0;
+  const sumMoney=values=>values.reduce((sum,value)=>sum+Math.round(value*100),0)/100;
+  const expenses=sumMoney((report.withdrawals || []).filter(entry=>entry.purpose==='expense').map(entry=>entry.amount));
   return {
     sales:[['Total vendido',report.sales.total],['Lucro bruto',report.sales.grossProfit]],
     receipts:cashPaymentMethods.map(method=>[method,receiptAmount(method)]),
-    entries:Object.entries(cashEntryLabels).map(([kind,label])=>[label,entryAmount(kind)])
+    entries:Object.entries(cashEntryLabels).map(([kind,label])=>[label,entryAmount(kind)]),
+    received:sumMoney(report.receipts.map(receipt=>receipt.amount)),
+    expenses,
+    result:sumMoney([report.sales.grossProfit,-expenses])
+  };
+}
+function cashReportMetrics(report,totals){
+  const tone=value=>value<0?'negative':value>0?'positive':'neutral';
+  return [
+    {label:'Total vendido',value:report.sales.total,format:'money'},
+    {label:'Lucro bruto',value:report.sales.grossProfit,format:'money',tone:tone(report.sales.grossProfit)},
+    {label:'Total recebido',value:totals.received,format:'money'},
+    {label:'Despesas em dinheiro',value:totals.expenses,format:'money'},
+    {label:'Resultado após despesas registradas',value:totals.result,format:'money',tone:tone(totals.result)},
+    {label:'Vendas registradas',value:report.sales.count,format:'number'}
+  ];
+}
+function cashReportDocument(report,range,company,issuedAt=new Date()){
+  const totals=cashReportAmounts(report);
+  return {
+    title:'Relatório de caixa',company,period:range.label,
+    generatedAt:cashReportDate(issuedAt),
+    filename:range.period==='month'?`Adega-caixa-mes-${range.start.slice(0,7)}`:`Adega-caixa-dia-${range.start}`,
+    metrics:cashReportMetrics(report,totals),
+    sections:[
+      {
+        title:'Recebimentos por forma de pagamento',sheetName:'Recebimentos',
+        columns:[{label:'Forma de pagamento',type:'text'},{label:'Valor recebido',type:'money'}],
+        rows:totals.received>0?totals.receipts:[],
+        empty:'Nenhum recebimento neste período.'
+      },
+      {
+        title:'Movimentações da gaveta',sheetName:'Movimentações',
+        columns:[{label:'Movimentação',type:'text'},{label:'Valor',type:'money'}],
+        rows:totals.entries.some(([,value])=>value>0)?totals.entries:[],
+        empty:'Nenhuma movimentação da gaveta neste período.'
+      },
+      {
+        title:'Turnos do caixa',sheetName:'Turnos',
+        columns:cashShiftColumns.map((label,index)=>({label,type:index<2?'text':'money'})),
+        rows:cashReportShiftRows(report),
+        empty:'Nenhum turno neste período.'
+      },
+      {
+        title:'Saídas em dinheiro',sheetName:'Saídas',
+        columns:cashWithdrawalColumns.map((label,index)=>({label,type:index===3?'money':'text'})),
+        rows:cashReportWithdrawalRows(report),
+        empty:'Nenhuma saída em dinheiro neste período.'
+      }
+    ],
+    notes:[cashReportNote,cashReceiptsNote,cashExpensesNote]
   };
 }
 function renderCashReport(report,range){
   const totals=cashReportAmounts(report);
-  const shifts=report.shifts.map(shift=>`<tr>
-    <td>${cashDateFormatter.format(new Date(shift.opened_at))}</td>
-    <td>${shift.closed_at?cashDateFormatter.format(new Date(shift.closed_at)):'Em andamento'}</td>
-    <td>${money(shift.opening)}</td><td>${money(shift.expected)}</td>
-    <td>${shift.closed_at?money(shift.counted):'—'}</td>
-    <td>${shift.closed_at?money(cashDifference(shift.counted,shift.expected)):'—'}</td>
-  </tr>`).join('');
+  const moneyMetrics=cashReportMetrics(report,totals).filter(metric=>metric.format==='money');
+  const shifts=cashReportShiftRows(report).map(row=>`<tr>${row.map((value,index)=>`<td>${index<2?esc(value):value===null?'—':money(value)}</td>`).join('')}</tr>`).join('');
   return `<h3>${esc(range.label)}</h3>
     <p>${report.sales.count} ${report.sales.count===1?'venda registrada':'vendas registradas'}</p>
-    ${cashFacts(totals.sales)}
+    ${cashFacts(moneyMetrics.map(metric=>[metric.label,metric.value]))}
     <div class="cash-report-details">
       <div><h3>Recebimentos por forma de pagamento</h3>${cashFacts(totals.receipts)}</div>
       <div><h3>Entradas e saídas da gaveta</h3>${cashFacts(totals.entries)}</div>
@@ -209,10 +280,9 @@ function renderCashReport(report,range){
     ${cashWithdrawalTable(report.withdrawals || [])}
     <h3>Turnos do caixa</h3>
     ${shifts?`<div class="table-wrap"><table><thead><tr>
-      <th scope="col">Abertura</th><th scope="col">Fechamento</th><th scope="col">Fundo de troco</th>
-      <th scope="col">Dinheiro esperado</th><th scope="col">Dinheiro contado</th><th scope="col">Diferença</th>
+      ${cashShiftColumns.map(label=>`<th scope="col">${label}</th>`).join('')}
       </tr></thead><tbody>${shifts}</tbody></table></div>`:'<p>Nenhum turno neste período.</p>'}
-    <p class="notice">O lucro bruto desconta o custo dos produtos. Em vendas pagas em dinheiro, o saldo da gaveta recebe o valor da venda após o troco.</p>`;
+    <p class="notice">${cashReportNote} ${cashReceiptsNote} ${cashExpensesNote}</p>`;
 }
 function cashReportCsv(report,range){
   const totals=cashReportAmounts(report);
@@ -223,18 +293,10 @@ function cashReportCsv(report,range){
     [csvCell('Vendas registradas'),report.sales.count],
     ...amounts(totals.sales),[],[csvCell('Recebimentos')],...amounts(totals.receipts),
     [],[csvCell('Movimentos da gaveta')],...amounts(totals.entries),[],
-    ['Abertura','Fechamento','Fundo de troco','Dinheiro esperado','Dinheiro contado','Diferença'].map(csvCell),
-    ...report.shifts.map(shift=>[
-      csvCell(cashDateFormatter.format(new Date(shift.opened_at))),
-      csvCell(shift.closed_at?cashDateFormatter.format(new Date(shift.closed_at)):'Em andamento'),
-      decimal(shift.opening),decimal(shift.expected),decimal(shift.counted),
-      shift.closed_at?decimal(cashDifference(shift.counted,shift.expected)):''
-    ]),
+    cashShiftColumns.map(csvCell),
+    ...cashReportShiftRows(report).map(row=>row.map((value,index)=>index<2?csvCell(value):decimal(value))),
     [],[csvCell('Detalhamento das saídas em dinheiro')],cashWithdrawalColumns.map(csvCell),
-    ...(report.withdrawals || []).map(entry=>[
-      csvCell(cashDateFormatter.format(new Date(entry.created_at))),
-      csvCell(cashWithdrawalPurpose(entry)),csvCell(entry.reason),decimal(entry.amount)
-    ])
+    ...cashReportWithdrawalRows(report).map(row=>row.map((value,index)=>index<3?csvCell(value):decimal(value)))
   ];
   return '\uFEFF'+rows.map(row=>row.join(';')).join('\r\n');
 }
@@ -243,6 +305,14 @@ function connectCashReport(){
   const status=document.querySelector('#cash-report-status');
   const output=document.querySelector('#cash-report-output');
   const csv=document.querySelector('#cash-report-csv');
+  const pdf=document.querySelector('#cash-report-pdf');
+  const xlsx=document.querySelector('#cash-report-xlsx');
+  const formats=[
+    {button:pdf,label:'PDF',extension:'pdf',load:async()=>(await import('./cash-report-pdf.js')).downloadCashReportPdf},
+    {button:xlsx,label:'Excel',extension:'xlsx',load:async()=>(await import('./cash-report-xlsx.js')).downloadCashReportXlsx}
+  ];
+  const exportButtons=[pdf,xlsx,csv];
+  const setExportEnabled=enabled=>exportButtons.forEach(button=>{button.disabled=!enabled;});
   let generation=0;
   function selectPeriod(){
     const {period,day,month}=form.elements;
@@ -253,20 +323,44 @@ function connectCashReport(){
   }
   async function generate(){
     const request=++generation;
+    const accountGeneration=sessionGeneration;
+    const isCurrent=()=>request===generation && form.isConnected && accountGeneration===sessionGeneration;
     const range=selectPeriod();
-    csv.disabled=true;
+    setExportEnabled(false);
     output.innerHTML='';
     status.textContent=range?'Carregando relatório…':'Selecione uma data válida.';
     if(!range) return;
     try{
       const report=await api('cash/report?'+new URLSearchParams({start:range.start,end:range.end}));
-      if(request!==generation || !form.isConnected) return;
+      if(!isCurrent()) return;
       status.textContent='';
       output.innerHTML=renderCashReport(report,range);
-      csv.disabled=false;
-      csv.onclick=()=>download(`Adega-caixa-${range.start}.csv`,cashReportCsv(report,range),'text/csv;charset=utf-8');
+      setExportEnabled(true);
+      csv.onclick=()=>{
+        if(isCurrent()) download(`Adega-caixa-${range.start}.csv`,cashReportCsv(report,range),'text/csv;charset=utf-8');
+      };
+      for(const {button,label,extension,load} of formats){
+        button.onclick=async()=>{
+          if(!isCurrent() || button.disabled) return;
+          setExportEnabled(false);
+          status.textContent=`Preparando arquivo ${label}…`;
+          try{
+            const createFile=await load();
+            if(!isCurrent()) return;
+            const reportDocument=cashReportDocument(report,range,companyIdentity.name);
+            const file=await createFile(reportDocument);
+            if(!isCurrent()) return;
+            download(`${reportDocument.filename}.${extension}`,file,file.type);
+            status.textContent=`Download do arquivo ${label} iniciado.`;
+          }catch{
+            if(isCurrent()) status.textContent=`Não foi possível gerar o arquivo ${label}. Tente novamente.`;
+          }finally{
+            if(isCurrent()) setExportEnabled(true);
+          }
+        };
+      }
     }catch(error){
-      if(request===generation && form.isConnected) status.textContent=error.message;
+      if(isCurrent()) status.textContent=error.message;
     }
   }
   form.onchange=generate;

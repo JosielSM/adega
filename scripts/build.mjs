@@ -1,5 +1,6 @@
 import { copyFile, lstat, mkdir, readdir } from 'node:fs/promises';
-import { posix } from 'node:path';
+import { posix, resolve } from 'node:path';
+import { build } from 'esbuild';
 
 const publicFiles = [
   '_headers',
@@ -13,7 +14,8 @@ const publicFiles = [
   ...[180,192,512].map(size => `assets/icon-prestigio-${size}.png`),
 ];
 
-const allowed = new Set(publicFiles);
+const reportBundles = ['cash-report-pdf.js','cash-report-xlsx.js'];
+const allowed = new Set([...publicFiles,...reportBundles]);
 const publicDirectories = new Set(publicFiles.map(file => posix.dirname(file)));
 
 async function verifyOutput(path = '') {
@@ -39,4 +41,13 @@ for (const directory of publicDirectories) {
 for (const file of publicFiles) {
   await copyFile(file,`dist/${file}`);
 }
+await build({
+  entryPoints:reportBundles.map(file=>resolve(file)),
+  outdir:'dist',
+  bundle:true,
+  platform:'browser',
+  format:'esm',
+  minify:true,
+  legalComments:'eof',
+});
 await verifyOutput();
