@@ -633,7 +633,12 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 #pos-withdrawal:hover { background: #f7e8da; }
 .pos-final { margin-inline-start: auto; }
 .pos-final button[hidden] { display: none; }
-#pos-finish { background: #145b75; }
+.pos-icon-action:not([hidden]) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.pos-icon-action svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+#pos-clear { background: #fff1ee; color: #922e2c; border: 1px solid #d5a09a; }
+#pos-clear:hover:not(:disabled) { background: #fce1dc; }
+#pos-finish { background: #176448; color: #fff; }
+#pos-finish:hover:not(:disabled) { background: #10533a; }
 .pos-console button:disabled { opacity: .55; cursor: default; }
 #open-sales-results { max-height: 44vh; overflow: auto; }
 #open-sales-results input { width: auto; }

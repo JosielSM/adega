@@ -414,7 +414,7 @@ function resumeOpenNote(id){
   const draft=checkoutDraft ?? loadCheckoutDraft();
   if(draft?.suspendedId!==id){
     if(hasCheckoutDraft(draft)){
-      toast('Volte a Vendas para salvar, finalizar ou limpar a nota atual.');
+      toast('Volte a Vendas para salvar, finalizar ou cancelar a nota atual.');
       return;
     }
     const note=(db.suspended || []).find(row=>row.id===id);
@@ -501,9 +501,15 @@ function pointOfSale(){
         </div>
         <div class="pos-final actions">
           <button id="pos-discount" class="secondary" type="button" aria-haspopup="dialog" hidden>Desconto</button>
-          <button id="pos-clear" class="secondary" type="button" hidden>${draft.suspendedId?'Sair da edição':'Limpar nota'}</button>
+          <button id="pos-clear" class="pos-icon-action" type="button" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            ${draft.suspendedId?'Cancelar edição':'Cancelar nota'}
+          </button>
           <button id="pos-save-note" class="secondary" type="button" hidden>Deixar em aberto</button>
-          <button id="pos-finish" type="submit" aria-keyshortcuts="F9" title="Atalho F9" hidden>Finalizar venda</button>
+          <button id="pos-finish" class="pos-icon-action" type="submit" aria-keyshortcuts="F9" title="Atalho F9" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>
+            <span id="pos-finish-label">Finalizar venda</span>
+          </button>
         </div>
       </div>
     </div>
@@ -598,7 +604,7 @@ function pointOfSale(){
   };
   find('#pos-clear').onclick=()=>{
     if(busy || draft.pending || !hasCheckoutDraft(draft)) return;
-    if(!window.confirm(draft.suspendedId?'Sair da edição e descartar as alterações desde o último salvamento?':'Limpar os produtos desta nota?')) return;
+    if(!window.confirm(draft.suspendedId?'Cancelar a edição e descartar as alterações desde o último salvamento?':'Cancelar a nota atual e descartar os itens?')) return;
     const editingNote=Boolean(draft.suspendedId);
     resetDraft();
     if(editingNote) location.hash='clientes';
@@ -781,7 +787,7 @@ function pointOfSale(){
     const finish=find('#pos-finish');
     finish.hidden=!hasNote;
     finish.disabled=busy || !items.length || draft.pending?.action==='save_open_note';
-    finish.textContent=draft.pending?.action==='checkout'?'Confirmar situação da venda':draft.payment==='A receber'?'Finalizar a receber':'Finalizar venda';
+    find('#pos-finish-label').textContent=draft.pending?.action==='checkout'?'Confirmar situação da venda':draft.payment==='A receber'?'Finalizar a receber':'Finalizar venda';
   }
   const amountAttributes='min="0" max="999999999999.99" step="0.01" inputmode="decimal"';
   function openDiscounts(){
