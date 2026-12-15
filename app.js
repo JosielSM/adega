@@ -89,16 +89,18 @@ async function saveCommand(action,payload,source){
   dataRevision++;
   const signature=JSON.stringify({action,payload});
   if(!source.adegaCommand||source.adegaCommand.signature!==signature)source.adegaCommand={signature,requestId:crypto.randomUUID()};
-  const buttons=[...document.querySelectorAll('button:not(:disabled)')];
+  const buttons=[...document.querySelectorAll('button:not(:disabled):not(.pos-notice-dismiss)')];
   buttons.forEach(b=>b.disabled=true);
   try{
     db=await api('command',{action,payload,requestId:source.adegaCommand.requestId});
     delete source.adegaCommand;
     return true;
   }catch(error){
-    if(['checkout','save_open_note'].includes(action) && [400,409].includes(error.status)) delete source.adegaCommand;
+    const saleAction = action==='checkout' || action==='save_open_note';
+    if(saleAction && [400,409].includes(error.status)) delete source.adegaCommand;
     source.adegaError = error.message;
-    toast(error.message);return false;
+    if(!saleAction || !source.isConnected) toast(error.message);
+    return false;
   }
   finally{busy=false;buttons.forEach(b=>b.disabled=false);}
 }
@@ -118,7 +120,57 @@ async function start(){
 }
 const content=document.querySelector('#content');
 document.querySelector('#today').textContent=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
-function toast(message){const el=document.querySelector('#toast');el.textContent=message;el.style.display='block';clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>el.style.display='none',3500)}
+function saleNotice(id,label,role='status'){
+  return `<div id="${id}-notice" class="pos-notice">
+    <p id="${id}" role="${role}"></p>
+    <button id="${id}-dismiss" class="secondary pos-notice-dismiss" type="button" aria-label="${label}">×</button>
+  </div>`;
+}
+function toast(message){
+  const saleToast = document.querySelector('#pos-toast');
+  if(saleToast?.isConnected){
+    const dialog = document.querySelector('dialog:modal');
+    let text = saleToast;
+    if(dialog){
+      const id = 'pos-toast-'+dialog.id;
+      text = dialog.querySelector('#'+id);
+      if(!text){
+        let stack = dialog.querySelector(':scope > .pos-notices');
+        if(!stack){
+          dialog.insertAdjacentHTML('beforeend','<div class="pos-notices"></div>');
+          stack = dialog.lastElementChild;
+        }
+        stack.insertAdjacentHTML('beforeend',saleNotice(id,'Fechar aviso do caixa'));
+        text = stack.querySelector('#'+id);
+        dialog.addEventListener('close',()=>{
+          if(dialog.open) return;
+          clearTimeout(text.adegaToastTimer);
+          text.textContent='';
+        });
+      }
+    }
+    const button = text.nextElementSibling;
+    const dismiss = ()=>{
+      clearTimeout(text.adegaToastTimer);
+      const focused = document.activeElement===button;
+      text.textContent='';
+      if(focused){
+        const target = dialog?dialog.querySelector('button:not(:disabled):not(.pos-notice-dismiss)'):document.querySelector('#pos-search');
+        target?.focus({preventScroll:true});
+      }
+    };
+    clearTimeout(text.adegaToastTimer);
+    text.textContent=message;
+    text.adegaToastTimer=setTimeout(dismiss,3500);
+    button.onclick=dismiss;
+    return;
+  }
+  const el=document.querySelector('#toast');
+  el.textContent=message;
+  el.style.display='block';
+  clearTimeout(window.toastTimer);
+  window.toastTimer=setTimeout(()=>el.style.display='none',3500);
+}
 function heading(title,subtitle,action=''){return `<div class="page-heading"><div><h1>${title}</h1><p class="subtitle">${subtitle}</p></div>${action}</div>`}
 function empty(message='Seus registros aparecerão aqui.'){return `<div class="empty"><strong>Tudo pronto para começar</strong>${message}</div>`}
 function stockBreakdown(p){const size=p.pack_size||1;return size>1?Math.floor(p.stock/size)+' '+esc(p.pack_name||'Caixa')+'(s) + '+p.stock%size+' un. avulsas':p.stock+' un.';}
@@ -492,7 +544,6 @@ function pointOfSale(){
           <button class="secondary" id="pos-browse" type="button" aria-haspopup="dialog" aria-controls="pos-product-picker">Buscar produtos</button>
         </div>
         <div class="pos-catalog-panel" id="pos-catalog-panel" hidden>
-          <p id="pos-search-status" role="status"></p>
           <button class="secondary" id="pos-category-suggestion" type="button" aria-haspopup="dialog" aria-controls="pos-product-picker" hidden></button>
           <div id="pos-results" class="table-wrap" tabindex="0" aria-label="Resultados da busca de produtos"></div>
         </div>
@@ -519,11 +570,6 @@ function pointOfSale(){
           <button id="pos-split" class="secondary small" type="button" aria-haspopup="dialog">Informar pagamentos</button>
         </div>
       </div>
-      ${showRecoveryNotice?`<div id="pos-recovery-notice">
-        <p role="status">Venda recuperada nesta aba.</p>
-        <button id="pos-dismiss-recovery" class="secondary" type="button" aria-label="Fechar aviso de venda recuperada">×</button>
-      </div>`:''}
-      <p id="pos-feedback" role="alert"></p>
       <div class="pos-action-bar">
         <div class="pos-tools actions" role="group" aria-label="Funções do caixa">
           <button class="secondary pos-icon-action" id="pos-shift" type="button" aria-haspopup="dialog" aria-controls="modal" data-cash-action="${shift?'close':'open'}">
@@ -561,6 +607,15 @@ function pointOfSale(){
       </div>
     </div>
   </form>
+  <div class="pos-notices">
+    ${saleNotice('pos-feedback','Fechar aviso da venda','alert')}
+    ${saleNotice('pos-search-status','Fechar aviso da busca')}
+    ${saleNotice('pos-toast','Fechar aviso do caixa')}
+    ${showRecoveryNotice?`<div id="pos-recovery-notice" class="pos-notice">
+      <p role="status">Venda recuperada nesta aba.</p>
+      <button id="pos-dismiss-recovery" class="secondary pos-notice-dismiss" type="button" aria-label="Fechar aviso de venda recuperada">×</button>
+    </div>`:''}
+  </div>
   <dialog id="pos-product-picker" class="pos-product-picker" aria-labelledby="pos-picker-title">
     <div class="pos-picker-heading">
       <h2 id="pos-picker-title">Buscar produtos</h2>
@@ -572,6 +627,7 @@ function pointOfSale(){
     </div>
     <p id="pos-picker-status" role="status"></p>
     <div id="pos-picker-results" class="table-wrap" tabindex="0" aria-label="Produtos encontrados"></div>
+    <div class="pos-notices">${saleNotice('pos-picker-feedback','Fechar aviso da busca de produtos','alert')}</div>
   </dialog>`;
 
   const find = selector=>document.querySelector(selector);
@@ -586,9 +642,22 @@ function pointOfSale(){
   const pickerSearch = find('#pos-picker-search');
   const pickerCategory = find('#pos-picker-category');
   const pickerStatus = find('#pos-picker-status');
+  const pickerFeedback = find('#pos-picker-feedback');
   const pickerResults = find('#pos-picker-results');
   const cart = find('#pos-cart');
   const feedback = find('#pos-feedback');
+  const searchStatus = find('#pos-search-status');
+  const searchDismiss = find('#pos-search-status-dismiss');
+  for(const [button,text,focus] of [
+    [find('#pos-feedback-dismiss'),feedback,search],
+    [searchDismiss,searchStatus,search],
+    [find('#pos-picker-feedback-dismiss'),pickerFeedback,pickerSearch],
+  ]){
+    button.onclick = ()=>{
+      text.textContent='';
+      focus.focus({preventScroll:true});
+    };
+  }
   if(showRecoveryNotice){
     const recoveryNotice = find('#pos-recovery-notice');
     const dismissRecovery = find('#pos-dismiss-recovery');
@@ -722,7 +791,7 @@ function pointOfSale(){
     catalogPanel.hidden = !open;
   }
   lookup.onfocusout = event=>{
-    if(event.relatedTarget && !lookup.contains(event.relatedTarget)) setLookupOpen(false);
+    if(event.relatedTarget && event.relatedTarget!==searchDismiss && !lookup.contains(event.relatedTarget)) setLookupOpen(false);
   };
 
   function productCategories(){
@@ -761,9 +830,9 @@ function pointOfSale(){
     const visible = products.slice(0,40);
     categorySuggestion.hidden = !category;
     categorySuggestion.textContent = category?'Ver categoria: '+productCategories().get(category):'';
-    find('#pos-search-status').textContent = !category && !products.length?'Nenhum produto encontrado.':
+    searchStatus.textContent = !category && !products.length?'Nenhum produto encontrado.':
       products.length>visible.length?`${products.length} produtos. Refine a busca para ver mais.`:'';
-    results.innerHTML = resultTable(visible);
+    results.innerHTML = visible.length?resultTable(visible):'';
   }
   function paintPicker(){
     const category = pickerCategory.value;
@@ -771,10 +840,9 @@ function pointOfSale(){
       .filter(product=>!category || normalized(String(product.category ?? '').trim())===category)
       .sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
     find('#pos-picker-title').textContent = productCategories().get(category) || 'Buscar produtos';
-    pickerStatus.textContent = products.length
-      ? (products.length===1?'1 produto':`${products.length} produtos`)
-      : 'Nenhum produto encontrado. Tente outro nome ou categoria.';
-    pickerResults.innerHTML = resultTable(products);
+    pickerStatus.textContent = products.length?(products.length===1?'1 produto':`${products.length} produtos`):'';
+    pickerFeedback.textContent = products.length?'':'Nenhum produto encontrado. Tente outro nome ou categoria.';
+    pickerResults.innerHTML = products.length?resultTable(products):'';
     pickerResults.scrollTop = 0;
   }
   function openProductPicker(category){
@@ -1012,7 +1080,7 @@ function pointOfSale(){
     else {
       paintResults();
       setLookupOpen(true);
-      find('#pos-search-status').textContent = /^[0-9]+$/.test(term) && !code.length
+      searchStatus.textContent = /^[0-9]+$/.test(term) && !code.length
         ? 'Código sem correspondência exata. Confira a leitura ou selecione um produto.'
         : found.length?'Selecione o produto na tabela.':'Nenhum produto encontrado.';
       search.select?.();
@@ -1025,7 +1093,10 @@ function pointOfSale(){
     const added = addProduct(product,button.dataset.mode);
     if(picker.open){
       if(added) picker.close();
-      else pickerStatus.textContent = feedback.textContent || 'Não foi possível adicionar o produto. Verifique a venda e tente novamente.';
+      else{
+        pickerFeedback.textContent = feedback.textContent || 'Não foi possível adicionar o produto. Verifique a venda e tente novamente.';
+        feedback.textContent='';
+      }
     }
   };
   function commitCartQuantity(input){

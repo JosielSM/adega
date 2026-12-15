@@ -213,6 +213,10 @@ test('interface sends commands and reuses request ID after connection failure', 
   el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
   assert.match(el('#pos-cart').innerHTML,/Nenhum item adicionado/);
   assert.match(el('#pos-search-status').textContent,/sem correspondência exata/);
+  el('#pos-lookup').onfocusout({relatedTarget:el('#pos-search-status-dismiss')});
+  assert.equal(el('#pos-catalog-panel').hidden,false);
+  el('#pos-search-status-dismiss').onclick();
+  assert.equal(el('#pos-search-status').textContent,'');
   el('#pos-search').value='001234';
   el('#pos-search').onkeydown({key:'Enter',preventDefault(){}});
   el('#pos-search').value='001234';
@@ -313,6 +317,9 @@ test('interface sends commands and reuses request ID after connection failure', 
   await el('#pos-save-note').onclick({currentTarget:el('#pos-save-note')});
   assert.equal(calls.length,beforeBlankNote);
   assert.match(el('#pos-feedback').textContent,/Informe o nome.*nota em aberto/);
+  el('#pos-feedback-dismiss').onclick();
+  assert.equal(el('#pos-feedback').textContent,'');
+  assert.match(el('#pos-cart').innerHTML,/Bebida/);
   el('#pos-checkout').elements.party.value='  Joana  ';
   const fakeState=vm.runInContext('db',context);
   fail=true;
