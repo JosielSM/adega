@@ -3,6 +3,7 @@ const money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=s=>new Date(s).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
 const defaultCompanyIdentity = {name:'Distribuidora',logo:'assets/logo.svg'};
+const unidentifiedSaleCustomer = 'Cliente não identificado';
 let companyIdentity = defaultCompanyIdentity;
 let db={products:[],movements:[]};
 let authenticated=false;
@@ -143,7 +144,7 @@ function cancelSaleModal(id){
  document.querySelector('#modal-form').onsubmit=async event=>{event.preventDefault();if(await saveCommand('cancel_sale',{id},event.target)){modal.close();render();toast('Venda cancelada. Estoque e relatórios atualizados.');}};
  modal.showModal();document.querySelector('#cancel-modal').focus();
 }
-content.addEventListener?.('click',event=>{const receipt=event.target.closest('[data-receipt]');if(receipt){const sale=db.movements.find(m=>m.id===receipt.dataset.receipt&&m.type==='sale'&&!m.cancelledAt);if(sale)showReceipt(sale);return;}const button=event.target.closest('[data-cancel-sale]');if(button)cancelSaleModal(button.dataset.cancelSale);});
+content.addEventListener?.('click',event=>{const receipt=event.target.closest('[data-receipt]');if(receipt){const sale=db.movements.find(m=>m.id===receipt.dataset.receipt&&m.type==='sale'&&!m.cancelledAt);if(sale)showReceipt(sale,{copy:true});return;}const button=event.target.closest('[data-cancel-sale]');if(button)cancelSaleModal(button.dataset.cancelSale);});
 function compactList(items,limit,label){return items.slice(0,limit).join('')+(items.length>limit?`<details class="more-records"><summary>Ver mais ${items.length-limit} ${label}</summary>${items.slice(limit).join('')}</details>`:'')}
 function mobileProducts(list){return `<div class="mobile-records" aria-label="Lista de produtos">${compactList(list.map(p=>`<details class="record" data-record="${esc(p.id)}"><summary><span class="record-main"><strong>${esc(p.name)}</strong><span>${money(p.price)} · ${stockBreakdown(p)}</span></span>${p.active?stock(p):'<span class="pill out">Inativo</span>'}<span class="record-chevron" aria-hidden="true">⌄</span></summary><div class="record-body"><dl><div><dt>Categoria</dt><dd>${esc(p.category)}</dd></div><div><dt>Marca</dt><dd>${esc(p.brand||'Sem marca')}</dd></div><div><dt>Código</dt><dd>${esc(p.code||'Sem código')}</dd></div><div><dt>Custo</dt><dd>${money(p.cost)}</dd></div><div><dt>Venda por unidade</dt><dd>${money(p.price)}</dd></div>${p.pack_size>1?`<div><dt>${esc(p.pack_name)} (${p.pack_size} un.)</dt><dd>${p.pack_price?money(p.pack_price):'Preço não definido'}</dd></div>`:''}<div><dt>Estoque mínimo</dt><dd>${p.min} un.</dd></div></dl><div class="actions"><button class="secondary" data-edit="${p.id}">Editar produto</button><button class="secondary" data-toggle="${p.id}">${p.active?'Inativar':'Ativar'}</button><button class="danger" data-delete="${p.id}">Excluir produto</button></div><p class="record-hint">${p.active?'Inativar mantém o histórico e impede novas movimentações.':'Ative o produto para registrar compras e vendas.'}</p></div></details>`),8,'produtos')}</div>`}
 function mobileMovements(list){return `<div class="mobile-records" aria-label="Lista de movimentações">${compactList(list.map(m=>`<details class="record"><summary><span class="record-main"><strong>${esc(m.name)}</strong><span>${{sale:m.cancelledAt?'Venda cancelada':m.payment==='A receber'?'Venda em aberto':'Venda',purchase:'Compra',opening:'Estoque inicial'}[m.type]} · ${movementQuantity(m)}</span></span><strong class="record-total">${money(movementTotal(m))}</strong><span class="record-chevron" aria-hidden="true">⌄</span></summary><div class="record-body"><dl><div><dt>Data e hora</dt><dd>${date(m.date)}</dd></div>${m.itemCount>1?'':`<div><dt>Valor unitário</dt><dd>${money(m.price)}</dd></div>`}<div><dt>Quantidade</dt><dd>${movementQuantity(m)}</dd></div><div><dt>${m.type==='sale'?'Cliente':'Fornecedor'}</dt><dd>${esc(m.party||'Não informado')}</dd></div>${m.payment?`<div><dt>Pagamento</dt><dd>${esc(m.type==='sale'?salePaymentMethod(m):m.payment)}</dd></div>`:''}</dl><div class="actions">${saleAction(m)}</div><p class="record-hint">${m.cancelledAt?'Quantidade devolvida ao estoque.':'Movimentação registrada. Cancelamentos preservam o histórico.'}</p></div></details>`),3,'movimentações')}</div>`}
@@ -198,57 +199,80 @@ function cashChangeCents(tender,totalCents){
   const amount=Number(tender);
   return tender==null || tender==='' || !Number.isFinite(amount) || amount<0?null:Math.round(amount*100)-totalCents;
 }
-function showReceipt(sale,tender){
-  const company = companyIdentity.name;
+function receiptRows(rows){
+  return rows.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('');
+}
+function receiptItems(lines){
+  return lines.map(line=>{
+    const quantity = line.packCount || line.quantity;
+    const packed = line.packUnits>1;
+    const gross = (cents(movementTotal(line))+cents(line.itemDiscount)+cents(line.orderDiscount))/100;
+    return `<li>
+      <strong class="receipt-item-name">${esc(line.name)}</strong>
+      <div class="receipt-item-values">
+        <span>${quantity} ${esc(packed?(line.packLabel || 'emb.').toLowerCase():'un.')} × ${money(gross/quantity)}</span>
+        <strong>${money(gross)}</strong>
+      </div>
+      ${packed?`<small>${line.packUnits} un. por embalagem</small>`:''}
+      ${line.itemDiscount?`<small>Desconto do item −${money(line.itemDiscount)}</small>`:''}
+    </li>`;
+  }).join('');
+}
+function showReceipt(sale,{tender,copy=false}={}){
   const lines = saleLines(sale);
   const totalCents = lines.reduce((sum,line)=>sum+cents(movementTotal(line)),0);
-  const itemDiscount=lines.reduce((sum,line)=>sum+cents(line.itemDiscount),0);
-  const orderDiscount=lines.reduce((sum,line)=>sum+cents(line.orderDiscount),0);
-  const total = totalCents/100;
+  const itemDiscount = lines.reduce((sum,line)=>sum+cents(line.itemDiscount),0);
+  const orderDiscount = lines.reduce((sum,line)=>sum+cents(line.orderDiscount),0);
   const payments = receivedFor(sale.saleId);
-  const paymentMethod = salePaymentMethod(sale,payments);
-  const split = sale.payment==='Dividido';
-  const cashPortion=split?cents(payments.find(p=>p.method==='Dinheiro')?.amount):paymentMethod==='Dinheiro'?totalCents:0;
+  const pending = sale.payment==='A receber';
+  const paidMethods = new Map();
+  for(const {method,amount} of payments){
+    paidMethods.set(method,(paidMethods.get(method) || 0)+cents(amount));
+  }
+  if(!paidMethods.size && cashPaymentMethods.includes(sale.payment)) paidMethods.set(sale.payment,totalCents);
+  const paidCents = [...paidMethods.values()].reduce((sum,amount)=>sum+amount,0);
+  const paymentRows = [...paidMethods].map(([method,amount])=>[method,money(amount/100)]);
+  if(pending) paymentRows.push(['Valor já pago',money(paidCents/100)],['Saldo a receber',money(Math.max(0,totalCents-paidCents)/100)]);
+  if(sale.paidAt) paymentRows.push(['Quitado em',date(sale.paidAt)]);
+  const cashPortion = paidMethods.get('Dinheiro') || 0;
   const change = cashPortion>0?cashChangeCents(tender,cashPortion):null;
+  const reference = sale.saleId || sale.id;
+  const customer = sale.party?.trim();
+  const customerName = !customer || (customer==='Balcão' && !sale.customerId)?unidentifiedSaleCustomer:customer;
+  const summary = [['Subtotal',money((totalCents+itemDiscount+orderDiscount)/100)]];
+  if(itemDiscount) summary.push(['Descontos dos itens','−'+money(itemDiscount/100)]);
+  if(orderDiscount) summary.push(['Desconto da venda','−'+money(orderDiscount/100)]);
   document.querySelector('#receipt-details').innerHTML = `
     <div class="receipt-header">
-      <strong>${esc(company)}</strong>
-      <h2 id="receipt-title">${sale.payment==='A receber'?'Nota em aberto':'Comprovante de venda'}</h2>
-      <p>Documento não fiscal</p>
+      <strong class="receipt-company">${esc(companyIdentity.name)}</strong>
+      <h2 id="receipt-title">${pending?'Comprovante de venda a receber':'Comprovante de venda'}</h2>
+      <p class="receipt-document-type">Documento não fiscal${copy?' · 2ª via':''}</p>
     </div>
-    <div class="receipt-meta">
-      <div>${date(sale.date)}</div>
-      ${sale.saleId || sale.id?`<div>Venda ${esc(sale.saleId || sale.id)}</div>`:''}
-      <div><strong>Cliente</strong> ${esc(sale.party || 'Não informado')}</div>
+    <dl class="receipt-rows receipt-meta">
+      ${reference?`<div><dt>Venda</dt><dd title="${esc(reference)}">#${esc(reference.slice(0,8).toUpperCase())}</dd></div>`:''}
+      ${receiptRows([['Data e hora',date(sale.date)],['Cliente',customerName]])}
+    </dl>
+    <h3 class="receipt-section-title">Itens da compra</h3>
+    <ul class="receipt-items">${receiptItems(lines)}</ul>
+    <dl class="receipt-rows receipt-summary">
+      ${receiptRows(summary)}
+      <div class="receipt-total"><dt>Total da venda</dt><dd>${money(totalCents/100)}</dd></div>
+    </dl>
+    <div class="receipt-payment">
+      <h3 class="receipt-section-title">Pagamento</h3>
+      ${paymentRows.length?`<dl class="receipt-rows">${receiptRows(paymentRows)}</dl>`:'<p>Forma de pagamento não informada.</p>'}
     </div>
-    <ul class="receipt-items">${lines.map(line=>{
-      const quantity = line.packCount || line.quantity;
-      const subtotal = (cents(movementTotal(line))+cents(line.itemDiscount)+cents(line.orderDiscount))/100;
-      return `<li><strong>${esc(line.name)}</strong><div>
-        <span>${quantity} ${esc(line.packUnits>1?line.packLabel:'un.')} × ${money(subtotal/quantity)}</span>
-        <strong>${money(subtotal)}</strong>
-      </div>${line.itemDiscount?`<div><span>Desconto do item</span><span>−${money(line.itemDiscount)}</span></div>`:''}</li>`;
-    }).join('')}</ul>
-    ${itemDiscount || orderDiscount?`<dl class="receipt-breakdown">
-      <div><dt>Subtotal</dt><dd>${money((totalCents+itemDiscount+orderDiscount)/100)}</dd></div>
-      ${itemDiscount?`<div><dt>Descontos dos itens</dt><dd>−${money(itemDiscount/100)}</dd></div>`:''}
-      ${orderDiscount?`<div><dt>Desconto da venda</dt><dd>−${money(orderDiscount/100)}</dd></div>`:''}
-    </dl>`:''}
-    <div class="receipt-total"><strong>Total</strong><strong>${money(total)}</strong></div>
-    <p>${sale.payment==='A receber'?'Saldo a receber: '+money(outstanding({...sale,lineTotal:total})):'Pagamento: '+esc(split?'Dividido':paymentMethod || 'Não informado')}</p>
-    ${split?`<dl class="receipt-breakdown">${payments.map(p=>`<div><dt>${esc(p.method)}</dt><dd>${money(p.amount)}</dd></div>`).join('')}</dl>`:''}
     ${change!==null && change>=0?`<dl class="receipt-cash">
       <div><dt>Dinheiro recebido</dt><dd>${money(tender)}</dd></div>
       <div class="receipt-change"><dt>${change===0?'Pagamento exato':'Troco a devolver'}</dt><dd>${money(change/100)}</dd></div>
     </dl>`:''}
-    ${split?'':payments.map(p=>`<p>${date(p.received_at)} · ${esc(p.method)} · ${money(p.amount)}</p>`).join('')}
-    ${sale.paidAt?`<p>Recebido em ${date(sale.paidAt)}</p>`:''}`;
+    <p class="receipt-footer">Obrigado pela preferência!</p>`;
   const dialog = document.querySelector('#sale-receipt');
   const width = document.querySelector('#receipt-width');
-  document.querySelector('#print-receipt').onclick = ()=>{
-    dialog.dataset.width = width.value;
-    window.print();
-  };
+  const updateReceiptWidth = ()=>{dialog.dataset.width=width.value;};
+  width.onchange = updateReceiptWidth;
+  updateReceiptWidth();
+  document.querySelector('#print-receipt').onclick = ()=>{updateReceiptWidth();window.print();};
   dialog.showModal();
 }
 
@@ -261,7 +285,7 @@ function customers(){
     const knownTotal = items.every(item=>Number.isSafeInteger(item?.quantity) && item.quantity>0 && Number.isFinite(item.price) && item.price>0);
     const total = knownTotal?checkoutTotals(items,orderDiscount).total/100:null;
     const name = typeof party==='string'?party.trim():'';
-    return {id:note.id,name:name || nameById.get(customerId) || 'Balcão',lines:items.length,total,updated:note.updated_at || note.created_at};
+    return {id:note.id,name:name || nameById.get(customerId) || unidentifiedSaleCustomer,lines:items.length,total,updated:note.updated_at || note.created_at};
   }).sort((a,b)=>new Date(b.updated)-new Date(a.updated));
   content.innerHTML = `<div class="customers-page">
     ${heading('Clientes','Consulte e edite as notas em aberto de cada cliente.',`<div class="actions">
@@ -495,9 +519,16 @@ function pointOfSale(){
       <p id="pos-feedback" role="alert"></p>
       <div class="pos-action-bar">
         <div class="pos-tools actions" role="group" aria-label="Funções do caixa">
-          <button class="secondary" id="pos-shift" type="button">${shift?'Fechar caixa':'Abrir caixa'}</button>
+          <button class="secondary pos-icon-action" id="pos-shift" type="button" aria-haspopup="dialog" aria-controls="modal" data-cash-action="${shift?'close':'open'}">
+            <svg class="pos-shift-open-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0M12 15v2"/></svg>
+            <svg class="pos-shift-close-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4m-4 4v2"/></svg>
+            <span id="pos-shift-label">${shift?'Fechar caixa':'Abrir caixa'}</span>
+          </button>
           <button class="secondary" id="pos-withdrawal" type="button">Sangria de caixa</button>
-          <button class="secondary" id="pos-last-receipt" type="button" aria-haspopup="dialog" title="Segunda via do último comprovante">Segunda via</button>
+          <button class="secondary pos-icon-action" id="pos-last-receipt" type="button" aria-haspopup="dialog" aria-controls="sale-receipt" title="Segunda via do último comprovante">
+            <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="m6 3 2 2 2-2 2 2 2-2 2 2 2-2v18l-2-2-2 2-2-2-2 2-2-2-2 2V3m3 6h6m-6 4h6"/></svg>
+            Segunda via
+          </button>
         </div>
         <div class="pos-final actions">
           <button id="pos-discount" class="secondary" type="button" aria-haspopup="dialog" hidden>Desconto</button>
@@ -543,6 +574,8 @@ function pointOfSale(){
   const cart = find('#pos-cart');
   const feedback = find('#pos-feedback');
   const items = draft.items;
+  const shiftButton = find('#pos-shift');
+  const shiftLabel = find('#pos-shift-label');
   const lastReceipt = find('#pos-last-receipt');
   const updateLastReceipt = ()=>{lastReceipt.disabled=!latestReceiptSale();};
   updateLastReceipt();
@@ -551,7 +584,8 @@ function pointOfSale(){
     if(results.contains(document.activeElement)) return false;
     if(!catalogPanel.hidden) paintResults();
     shift = (db.cashShifts || []).find(row=>!row.closed_at);
-    find('#pos-shift').textContent = shift?'Fechar caixa':'Abrir caixa';
+    shiftButton.dataset.cashAction = shift?'close':'open';
+    shiftLabel.textContent = shift?'Fechar caixa':'Abrir caixa';
     const updatedCustomers = customerOptions();
     if(updatedCustomers!==displayedCustomers && !draft.pending){
       const select = form.elements.customerId;
@@ -593,14 +627,14 @@ function pointOfSale(){
     }
     storeDraft();
   };
-  find('#pos-shift').onclick=cashShiftModal;
+  shiftButton.onclick=cashShiftModal;
   find('#pos-withdrawal').onclick=cashWithdrawalModal;
   find('#pos-discount').onclick=openDiscounts;
   find('#pos-split').onclick=openSplitPayment;
   lastReceipt.onclick=()=>{
     const sale=latestReceiptSale();
     if(!sale) return;
-    showReceipt(sale);
+    showReceipt(sale,{copy:true});
   };
   find('#pos-clear').onclick=()=>{
     if(busy || draft.pending || !hasCheckoutDraft(draft)) return;
@@ -1015,9 +1049,9 @@ function pointOfSale(){
       }
     }
     setLookupOpen(false);
-    const party = draft.pending?.payload.party ?? (form.elements.party.value.trim() || 'Balcão');
+    const party = draft.pending?.payload.party ?? (form.elements.party.value.trim() || unidentifiedSaleCustomer);
     const payment = draft.pending?.payload.payment ?? form.elements.payment.value;
-    if(!draft.pending && !shift){feedback.textContent='Abra o caixa antes de finalizar a venda.';find('#pos-shift').focus();return;}
+    if(!draft.pending && !shift){feedback.textContent='Abra o caixa antes de finalizar a venda.';shiftButton.focus();return;}
     let tender=null;
     if(!draft.pending){
       const error=discountError(items,draft.orderDiscount);
@@ -1050,7 +1084,7 @@ function pointOfSale(){
     if(!command) return;
     if(form.isConnected) render();
     const lines = db.movements.filter(m=>m.saleId===command.requestId);
-    if(lines.length) showReceipt(lines[0],payload.tender);
+    if(lines.length) showReceipt(lines[0],{tender:payload.tender});
     toast(payment==='A receber'?'Venda a receber registrada.':'Venda registrada.');
   };
   function resetDraft(){

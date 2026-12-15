@@ -186,7 +186,9 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.match(el('#receipt-details').innerHTML,/&lt;Cliente&gt;/);
   assert.match(el('#receipt-details').innerHTML,/16,00/);
   assert.doesNotMatch(el('#receipt-details').innerHTML,/Troco a devolver/);
-  vm.runInContext("showReceipt({name:'Bebida',party:'Cliente',payment:'Dinheiro',quantity:2,price:8,date:new Date()},50)",context);
+  vm.runInContext("showReceipt({name:'Bebida',payment:'Dinheiro',quantity:2,price:8,date:new Date()},{tender:50})",context);
+  assert.match(el('#receipt-details').innerHTML,/Documento não fiscal/);
+  assert.match(el('#receipt-details').innerHTML,/Cliente não identificado/);
   assert.match(el('#receipt-details').innerHTML,/Dinheiro recebido<\/dt><dd>R\$\s50,00/);
   assert.match(el('#receipt-details').innerHTML,/Troco a devolver<\/dt><dd>R\$\s34,00/);
   vm.runInContext("pointOfSale()",context);
@@ -210,7 +212,8 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.equal(vm.runInContext('checkoutDraft.items[0].price',context),8,'failed scan must not change the price without updating the screen');
   vm.runInContext("db.cashShifts=[{id:'shift-1',opening:50,opened_at:new Date(Date.now()-10000).toISOString(),closed_at:null}];db.cashExpected=100",context);
   assert.equal(el('#pos-checkout').adegaRefresh(),true);
-  assert.equal(el('#pos-shift').textContent,'Fechar caixa');
+  assert.equal(el('#pos-shift-label').textContent,'Fechar caixa');
+  assert.equal(el('#pos-shift').dataset.cashAction,'close');
   assert.doesNotMatch(el('#content').innerHTML,/Fundo de troco|Vendas do turno|Dinheiro esperado/);
   assert.match(el('#pos-total').textContent,/16,00/);
   await el('#pos-checkout').onsubmit({preventDefault(){}});
@@ -228,9 +231,21 @@ test('interface sends commands and reuses request ID after connection failure', 
   ];db.payments=[{sale_id:'sale-1',method:'Dinheiro',amount:5,received_at:new Date()},{sale_id:'sale-1',method:'Pix',amount:14,received_at:new Date()}];showReceipt(db.movements[0]);`,context);
   assert.match(el('#receipt-details').innerHTML,/Água/);
   assert.match(el('#receipt-details').innerHTML,/19,00/);
-  assert.match(el('#receipt-details').innerHTML,/Pagamento: Dinheiro \+ Pix/);
+  assert.match(el('#receipt-details').innerHTML,/Dinheiro<\/dt><dd>R\$\s5,00/);
+  assert.match(el('#receipt-details').innerHTML,/Pix<\/dt><dd>R\$\s14,00/);
   assert.match(vm.runInContext('movementTable(db.movements)',context),/Dinheiro \+ Pix/);
   assert.equal(vm.runInContext('groupedMovements(db.movements).length',context),1);
+  vm.runInContext("db.movements[0].payment='A receber';db.movements[0].party='Balcão';db.payments.pop();showReceipt(db.movements[0],{copy:true})",context);
+  assert.match(el('#receipt-details').innerHTML,/Documento não fiscal · 2ª via/);
+  assert.match(el('#receipt-details').innerHTML,/Cliente não identificado/);
+  assert.match(el('#receipt-details').innerHTML,/Valor já pago<\/dt><dd>R\$\s5,00/);
+  assert.match(el('#receipt-details').innerHTML,/Saldo a receber<\/dt><dd>R\$\s14,00/);
+  vm.runInContext("showReceipt({name:'Cerveja',payment:'Pix',quantity:12,packCount:2,packUnits:6,packLabel:'Fardo',lineTotal:32,itemDiscount:5,orderDiscount:3,date:new Date()})",context);
+  assert.match(el('#receipt-details').innerHTML,/2 fardo × R\$\s20,00/);
+  assert.match(el('#receipt-details').innerHTML,/Subtotal<\/dt><dd>R\$\s40,00/);
+  assert.match(el('#receipt-details').innerHTML,/Descontos dos itens<\/dt><dd>−R\$\s5,00/);
+  assert.match(el('#receipt-details').innerHTML,/Desconto da venda<\/dt><dd>−R\$\s3,00/);
+  assert.match(el('#receipt-details').innerHTML,/Total da venda<\/dt><dd>R\$\s32,00/);
   vm.runInContext("checkoutDraft=undefined;db.suspended=[{id:'bad-line',payload:{items:[null]}}];resumeOpenNote('bad-line')",context);
   assert.match(el('#toast').textContent,/itens inválidos/);
   for(const value of ['=1','  +1','\tTexto','\uFEFF＠nome','\n-2']){
@@ -339,7 +354,7 @@ test('interface sends commands and reuses request ID after connection failure', 
   el('#pos-checkout').elements.party.value='   ';
   await el('#pos-checkout').onsubmit({preventDefault(){}});
   assert.equal(calls.at(-1).action,'checkout');
-  assert.equal(calls.at(-1).payload.party,'Balcão');
+  assert.equal(calls.at(-1).payload.party,'Cliente não identificado');
   vm.runInContext("db.customers=[{id:'cliente-1',name:'Maria Souza',phone:'9999-0000'}];pointOfSale()",context);
   assert.match(el('#content').innerHTML,/Maria Souza · 9999-0000/);
   editField('customerId','cliente-1');
