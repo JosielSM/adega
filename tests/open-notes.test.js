@@ -150,6 +150,57 @@ test('open notes preserve their identity and withdrawn lines without affecting s
     assert.equal(state.cashExpected,105.97);
     assert.equal(state.cashRefunds.find(refund=>refund.id===splitId).amount,5.97);
     assert.equal(state.products[0].stock,19);
+
+    const saveCustomer=async(payload,request=randomUUID())=>(await db.query(
+      'select public.adega_customer_save($1::jsonb,$2) as state',[JSON.stringify(payload),request])).rows[0].state;
+    const deleteCustomer=async(id,request=randomUUID())=>(await db.query(
+      'select public.adega_delete_customer($1,$2) as state',[id,request])).rows[0].state;
+    const receive=async(id,amount)=>(await db.query(
+      'select public.adega_receive_sale($1::jsonb,$2) as state',
+      [JSON.stringify({id,amount,payment:'Pix'}),randomUUID()])).rows[0].state;
+    state=await saveCustomer({name:'Ana da Silva'});
+    const otherCustomer=state.customers.find(customer=>customer.id!==customerId);
+    const linkedNoteId=randomUUID();
+    await save({customerId,items:[active],payment:'Pix'},linkedNoteId);
+    const linkedSaleId=randomUUID(),otherSaleId=randomUUID();
+    const receivable={party:'Ana da Silva',items:[active],payment:'A receber',cashShiftId:shiftId};
+    await checkout({...receivable,customerId},linkedSaleId);
+    await checkout({...receivable,customerId:otherCustomer.id},otherSaleId);
+    await receive(linkedSaleId,2);
+
+    const updateId=randomUUID(),change={id:customerId,name:'  Ana Atualizada  ',phone:'  92999999999  '};
+    state=await saveCustomer(change,updateId);
+    assert.deepEqual(state.customers.find(customer=>customer.id===customerId),{id:customerId,name:'Ana Atualizada',phone:'92999999999'});
+    assert.deepEqual((await saveCustomer(change,updateId)).customers,state.customers);
+    await assert.rejects(saveCustomer({...change,name:'Outra alteração'},updateId),/Identificador de operação já utilizado/);
+    await assert.rejects(saveCustomer({...change,name:'  '}),/nome de cliente/);
+    await assert.rejects(saveCustomer({...change,phone:'9'.repeat(31)}),/telefone/);
+    assert.equal(state.suspended.find(row=>row.id===linkedNoteId).payload.party,'Ana da Silva');
+    assert.equal(state.movements.find(row=>row.saleId===linkedSaleId).party,'Ana da Silva');
+
+    await useAccount(other);
+    await assert.rejects(saveCustomer(change),/Cliente não encontrado/);
+    await assert.rejects(deleteCustomer(customerId),/Cliente não encontrado/);
+    await useAccount(owner);
+
+    const deleteId=randomUUID();
+    state=await deleteCustomer(customerId,deleteId);
+    assert.deepEqual(state.customers,[otherCustomer]);
+    const unlinked=state.suspended.find(row=>row.id===linkedNoteId);
+    assert.equal(unlinked.version,deleteId);
+    assert.deepEqual(unlinked.payload,{party:'Ana da Silva',customerId:null,payment:'Pix',items:[active],removedItems:[]});
+    assert.equal(state.movements.find(row=>row.saleId===linkedSaleId).customerId,customerId);
+    assert.equal(state.movements.find(row=>row.saleId===otherSaleId).customerId,otherCustomer.id);
+    assert.deepEqual((await db.query('select customer_id,historical_customer_id from public.adega_movements where sale_id=$1',[linkedSaleId])).rows[0],
+      {customer_id:null,historical_customer_id:customerId});
+    assert.equal(state.payments.find(row=>row.sale_id===linkedSaleId).amount,2);
+    assert.deepEqual((await deleteCustomer(customerId,deleteId)).customers,[otherCustomer]);
+    await assert.rejects(deleteCustomer(otherCustomer.id,deleteId),/Identificador de operação já utilizado/);
+    await assert.rejects(save({id:linkedNoteId,version:linkedNoteId,...unlinked.payload}),/nota em aberto mudou/);
+    await save({id:linkedNoteId,version:deleteId,...unlinked.payload});
+    state=await receive(linkedSaleId,3);
+    assert.equal(state.movements.find(row=>row.saleId===linkedSaleId).payment,'Pix');
+    assert.equal(state.movements.find(row=>row.saleId===otherSaleId).payment,'A receber');
   }finally{
     await db.close();
   }

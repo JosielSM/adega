@@ -25,20 +25,23 @@ test('Clientes routes to editable notes, shows active totals, and keeps receivab
       value:'',innerHTML:'',textContent:'',style:{},
       querySelector:node,
       addEventListener() {},
-      showModal() {this.open=true;}
+      focus() {this.focused=true;},
+      showModal() {this.open=true;},
+      close() {this.open=false;}
     });
     return nodes.get(selector);
   };
   const context = vm.createContext({
     AbortSignal, navigator:{onLine:true}, location:{hash:'#clientes'},
     document:{body:{classList:{remove() {}}},querySelector:node,querySelectorAll:()=>[]},
-    window:{addEventListener() {}}, fetch:async()=>Response.json(state)
+    window:{addEventListener() {}}, setTimeout:()=>1, clearTimeout(){}, fetch:async()=>Response.json(state)
   });
   vm.runInContext(await readFile(new URL('../app.js', import.meta.url), 'utf8'), context);
   await new Promise(resolve=>setImmediate(resolve));
   vm.runInContext('resumeOpenNote = id => {globalThis.noteToEdit = id;};',context);
 
   assert.match(node('#content').innerHTML, /<h1>Clientes<\/h1>/);
+  assert.match(node('#content').innerHTML, /class="card customer-directory"[\s\S]*class="card customer-notes"/);
   assert.match(node('#content').innerHTML, /Ana &lt;Silva&gt;/);
   const results = node('#customer-note-results');
   assert.match(results.innerHTML, /João &lt;Pereira&gt;.*13,50/);
@@ -55,4 +58,24 @@ test('Clientes routes to editable notes, shows active totals, and keeps receivab
   node('#customer-receivables').onclick();
   assert.equal(node('#modal-title').textContent,'Vendas a receber');
   assert.doesNotMatch(node('#modal-fields').innerHTML, /813bca20|14b75c9e/);
+  vm.runInContext("globalThis.customerCommands=[];saveCommand=async(action,payload)=>{customerCommands.push({action,payload});return true;}",context);
+  const customerAction = action=>node('#customer-directory').onclick({target:{closest:()=>({dataset:{customerId:'registered',customerAction:action}})}});
+  customerAction('edit');
+  assert.equal(node('#modal-title').textContent,'Editar cliente');
+  assert.match(node('#modal-fields').innerHTML,/value="Ana &lt;Silva&gt;"/);
+  const form=node('#modal-form');
+  form.elements={name:{value:'  Ana Silva  '},phone:{value:' 11912345678 '}};
+  form.onsubmit({preventDefault(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(JSON.stringify(context.customerCommands[0]),JSON.stringify({
+    action:'customer_save',payload:{name:'Ana Silva',phone:'11912345678',id:'registered'}
+  }));
+  customerAction('delete');
+  assert.equal(node('#modal-title').textContent,'Excluir cliente');
+  assert.match(node('#modal-fields').innerHTML,/Ana &lt;Silva&gt;/);
+  assert.equal(node('#cancel-modal').focused,true);
+  assert.equal(context.customerCommands.length,1);
+  form.onsubmit({preventDefault(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(JSON.stringify(context.customerCommands[1]),JSON.stringify({action:'delete_customer',payload:{id:'registered'}}));
 });

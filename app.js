@@ -344,18 +344,31 @@ function customers(){
   content.innerHTML = `<div class="customers-page">
     ${heading('Clientes','Consulte e edite as notas em aberto de cada cliente.',`<div class="actions">
       <button id="customer-receivables" class="secondary" type="button">Recebimentos</button>
-      <button id="customer-register" type="button">Cadastrar cliente</button>
     </div>`)}
-    <div class="card" aria-labelledby="open-notes-title">
-      <div class="card-head"><h2 id="open-notes-title">Notas em aberto</h2></div>
-      <div class="toolbar"><label class="customers-search">Buscar por cliente ou número da nota<input id="customer-note-search" type="search" autocomplete="off"></label></div>
-      <div id="customer-note-results"></div>
-    </div>
-    <div class="card" aria-labelledby="customer-directory-title">
-      <div class="card-head"><h2 id="customer-directory-title">Clientes cadastrados</h2></div>
-      ${registered.length?`<div class="table-wrap"><table aria-labelledby="customer-directory-title"><thead><tr><th scope="col">Nome</th><th scope="col">Telefone</th></tr></thead><tbody>
-        ${registered.map(customer=>`<tr><td class="product-name">${esc(customer.name)}</td><td>${esc(customer.phone || '—')}</td></tr>`).join('')}
-      </tbody></table></div>`:'<p class="customers-empty">Nenhum cliente cadastrado.</p>'}
+    <div class="customers-workspace">
+      <div id="customer-directory" class="card customer-directory" aria-labelledby="customer-directory-title">
+        <div class="card-head">
+          <h2 id="customer-directory-title">Clientes cadastrados</h2>
+          <button id="customer-register" type="button" class="secondary small">Cadastrar cliente</button>
+        </div>
+        ${registered.length?`<ul class="customer-directory-list" role="list">
+          ${registered.map(customer=>`<li>
+            <div class="customer-directory-details">
+              <strong>${esc(customer.name)}</strong>
+              ${customer.phone?`<small>${esc(customer.phone)}</small>`:''}
+            </div>
+            <div class="customer-directory-actions">
+              <button class="secondary small" type="button" data-customer-id="${esc(customer.id)}" data-customer-action="edit" aria-label="Editar cliente ${esc(customer.name)}">Editar</button>
+              <button class="danger small" type="button" data-customer-id="${esc(customer.id)}" data-customer-action="delete" aria-label="Excluir cliente ${esc(customer.name)}">Excluir</button>
+            </div>
+          </li>`).join('')}
+        </ul>`:'<p class="customers-empty">Nenhum cliente cadastrado.</p>'}
+      </div>
+      <div class="card customer-notes" aria-labelledby="open-notes-title">
+        <div class="card-head"><h2 id="open-notes-title">Notas em aberto</h2></div>
+        <div class="toolbar"><label class="customers-search">Buscar por cliente ou número da nota<input id="customer-note-search" type="search" autocomplete="off"></label></div>
+        <div id="customer-note-results"></div>
+      </div>
     </div>
   </div>`;
   const search = content.querySelector('#customer-note-search');
@@ -376,33 +389,49 @@ function customers(){
     const button = event.target.closest('[data-edit-note]');
     if(button) resumeOpenNote(button.dataset.editNote);
   };
-  content.querySelector('#customer-register').onclick = customerModal;
+  content.querySelector('#customer-directory').onclick = event=>{
+    const button = event.target.closest('[data-customer-action]');
+    const customer = button && registered.find(row=>row.id===button.dataset.customerId);
+    if(!customer) return;
+    if(button.dataset.customerAction==='edit') customerModal(customer);
+    else deleteCustomerModal(customer);
+  };
+  content.querySelector('#customer-register').onclick = ()=>customerModal();
   content.querySelector('#customer-receivables').onclick = receivablesModal;
   paint();
 }
 
-function customerModal(){
-  const modal = document.querySelector('#modal');
-  const form = document.querySelector('#modal-form');
-  document.querySelector('#modal-title').textContent = 'Cadastrar cliente';
-  const fields = document.querySelector('#modal-fields');
-  fields.innerHTML = `<div class="form-grid">${field('Nome','name','','text','required maxlength="150"')}${field('Telefone (opcional)','phone','','tel','maxlength="30"')}</div>`;
-  const error = document.querySelector('#form-error');
-  error.textContent = '';
-  const submit = form.querySelector('button[type=submit]');
-  submit.hidden = false;
-  submit.textContent = 'Cadastrar cliente';
-  form.onsubmit = async event=>{
-    event.preventDefault();
+function customerModal(customer){
+  const body = `<div class="form-grid">
+    ${field('Nome','name',customer?.name ?? '','text','required maxlength="150" autofocus')}
+    ${field('Telefone (opcional)','phone',customer?.phone ?? '','tel','maxlength="30"')}
+  </div>`;
+  counterModal(customer?'Editar cliente':'Cadastrar cliente',body,customer?'Salvar alterações':'Cadastrar cliente',async(form,modal)=>{
+    const error = document.querySelector('#form-error');
+    error.textContent = '';
     const name = form.elements.name.value.trim();
     if(!name){error.textContent='Informe o nome do cliente.';form.elements.name.focus();return;}
-    if(await saveCommand('customer_save',{name,phone:form.elements.phone.value.trim()},form)){
+    const payload = {name,phone:form.elements.phone.value.trim(),...(customer?{id:customer.id}:{})};
+    if(await saveCommand('customer_save',payload,form)){
       modal.close();
       render();
-      toast('Cliente cadastrado.');
+      toast(customer?'Cliente atualizado.':'Cliente cadastrado.');
     } else error.textContent=form.adegaError;
-  };
-  modal.showModal();
+  });
+}
+function deleteCustomerModal(customer){
+  const body = `<div class="customer-delete-prompt"><p>Excluir o cadastro de <strong>${esc(customer.name)}</strong>?</p>
+    <p>As notas e as vendas anteriores ficam disponíveis com o nome que foi registrado.</p></div>`;
+  counterModal('Excluir cliente',body,'Excluir cliente',async(form,modal)=>{
+    const error = document.querySelector('#form-error');
+    error.textContent = '';
+    if(await saveCommand('delete_customer',{id:customer.id},form)){
+      modal.close();
+      render();
+      toast('Cadastro do cliente excluído.');
+    } else error.textContent=form.adegaError;
+  });
+  document.querySelector('#cancel-modal').focus();
 }
 function receivedFor(saleId){
   return saleId?(db.payments || []).filter(payment=>payment.sale_id===saleId):[];
@@ -474,7 +503,9 @@ function counterModal(title,body,submitLabel,onSubmit){
   document.querySelector('#modal-title').textContent=title;
   document.querySelector('#modal-fields').innerHTML=body;
   document.querySelector('#form-error').textContent='';
-  form.querySelector('button[type=submit]').textContent=submitLabel;
+  const submit = form.querySelector('button[type=submit]');
+  submit.hidden=false;
+  submit.textContent=submitLabel;
   form.onsubmit=event=>{event.preventDefault();onSubmit(form,modal);};
   modal.showModal();
 }
@@ -490,12 +521,17 @@ function recoverNoteLine(line){
 function resumeOpenNote(id){
   if(busy) return;
   const draft=checkoutDraft ?? loadCheckoutDraft();
-  if(draft?.suspendedId!==id){
+  const note=(db.suspended || []).find(row=>row.id===id);
+  const editingSameNote = draft?.suspendedId===id;
+  const versionChanged = editingSameNote && note && (draft.suspendedVersion ?? null)!==(note.version ?? null);
+  if(!editingSameNote || versionChanged){
     if(hasCheckoutDraft(draft)){
-      toast('Volte a Vendas para salvar, finalizar ou cancelar a nota atual.');
-      return;
+      if(!editingSameNote || draft.pending){
+        toast('Volte a Vendas para salvar, finalizar ou cancelar a nota atual.');
+        return;
+      }
+      if(!window.confirm('A nota foi atualizada. Descartar as alterações locais e abrir a versão mais recente?')) return;
     }
-    const note=(db.suspended || []).find(row=>row.id===id);
     if(!Array.isArray(note?.payload?.items)){toast('Nota em aberto indisponível.');return;}
     const {items,removedItems,party,payment,customerId,orderDiscount}=note.payload;
     const restoredItems=items.map(recoverNoteLine);
@@ -535,6 +571,15 @@ function pointOfSale(){
     ['Esc','Voltar à busca ou fechar uma janela']
   ];
   const storeDraft = ()=>persistCheckoutDraft(draft,accountId);
+  const syncDraftCustomer = ()=>{
+    if(!draft.customerId || draft.pending) return;
+    const customer = (db.customers || []).find(row=>row.id===draft.customerId);
+    if(customer && customer.name===draft.party) return;
+    if(customer) draft.party=customer.name;
+    else draft.customerId='';
+    storeDraft();
+  };
+  syncDraftCustomer();
   const customerOptions = ()=>{
     const customers=db.customers || [];
     return '<option value="">Digitar nome</option>'+(customers.length
@@ -731,16 +776,13 @@ function pointOfSale(){
     shiftLabel.textContent = shift?'Fechar caixa':'Abrir caixa';
     const updatedCustomers = customerOptions();
     if(updatedCustomers!==displayedCustomers && !draft.pending){
+      syncDraftCustomer();
       const select = form.elements.customerId;
       select.innerHTML = updatedCustomers;
       select.value = draft.customerId;
-      if(!select.value){
-        select.value = '';
-        draft.customerId = '';
-        form.elements.party.readOnly = false;
-      }
+      form.elements.party.value = draft.party;
+      form.elements.party.readOnly = Boolean(draft.customerId);
       displayedCustomers = updatedCustomers;
-      storeDraft();
     }
     return updatedCustomers===displayedCustomers;
   };

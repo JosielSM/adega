@@ -231,6 +231,29 @@ test('saving an editable note forwards its version and removal history to the co
   assert.deepEqual((await response.json()).suspended,[{id:payload.id,version:requestId}]);
 });
 
+test('customer edit and deletion forward the ID using the authenticated account',async t=>{
+  const requestId='12345678-1234-1234-1234-123456789012';
+  const id='12345678-1234-1234-1234-123456789013';
+  const payload={id,name:'Ana',phone:''};
+  const expected=[
+    ['adega_customer_save',{p_payload:payload,p_request_id:requestId}],
+    ['adega_delete_customer',{p_id:id,p_request_id:requestId}],
+  ];
+  const rpc=t.mock.method(globalThis,'fetch',async(url,options)=>{
+    const [method,body]=expected.shift();
+    assert.equal(url,'https://project.supabase.co/rest/v1/rpc/'+method);
+    assert.equal(options.headers.Authorization,'Bearer user-token');
+    assert.deepEqual(JSON.parse(options.body),body);
+    return Response.json({customers:[]});
+  });
+  const session={cookie:'adega_session=user-token'};
+  assert.equal((await worker.fetch(post('command',{action:'customer_save',payload,requestId},session),env)).status,200);
+  assert.equal((await worker.fetch(post('command',{action:'delete_customer',payload:{id},requestId},session),env)).status,200);
+  assert.equal((await worker.fetch(post('command',{action:'delete_customer',payload:{id:'inválido'},requestId},session),env)).status,400);
+  assert.equal((await worker.fetch(post('command',{action:'delete_customer',payload:{id},requestId}),env)).status,401);
+  assert.equal(rpc.mock.callCount(),2);
+});
+
 test('cash reports validate the calendar range and use the current account token',async t=>{
   const url='https://adega.example/api/cash/report';
   const query='?start=2026-12-01&end=2027-01-01';
