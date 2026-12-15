@@ -241,7 +241,7 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.match(el('#receipt-details').innerHTML,/Valor já pago<\/dt><dd>R\$\s5,00/);
   assert.match(el('#receipt-details').innerHTML,/Saldo a receber<\/dt><dd>R\$\s14,00/);
   vm.runInContext("showReceipt({name:'Cerveja',payment:'Pix',quantity:12,packCount:2,packUnits:6,packLabel:'Fardo',lineTotal:32,itemDiscount:5,orderDiscount:3,date:new Date()})",context);
-  assert.match(el('#receipt-details').innerHTML,/2 fardo × R\$\s20,00/);
+  assert.match(el('#receipt-details').innerHTML,/2 × R\$\s20,00 \/ fardo/);
   assert.match(el('#receipt-details').innerHTML,/Subtotal<\/dt><dd>R\$\s40,00/);
   assert.match(el('#receipt-details').innerHTML,/Descontos dos itens<\/dt><dd>−R\$\s5,00/);
   assert.match(el('#receipt-details').innerHTML,/Desconto da venda<\/dt><dd>−R\$\s3,00/);

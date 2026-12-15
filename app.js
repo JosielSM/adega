@@ -207,10 +207,12 @@ function receiptItems(lines){
     const quantity = line.packCount || line.quantity;
     const packed = line.packUnits>1;
     const gross = (cents(movementTotal(line))+cents(line.itemDiscount)+cents(line.orderDiscount))/100;
+    const unitPrice = money(gross/quantity);
+    const unit = packed?esc((line.packLabel || 'emb.').toLowerCase()):'un.';
     return `<li>
       <strong class="receipt-item-name">${esc(line.name)}</strong>
       <div class="receipt-item-values">
-        <span>${quantity} ${esc(packed?(line.packLabel || 'emb.').toLowerCase():'un.')} × ${money(gross/quantity)}</span>
+        <span>${quantity} × ${unitPrice} / ${unit}</span>
         <strong>${money(gross)}</strong>
       </div>
       ${packed?`<small>${line.packUnits} un. por embalagem</small>`:''}

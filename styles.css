@@ -398,6 +398,7 @@ main section.transaction-picker { min-height: 0; padding: 18px 20px; }
 .receipt-items li { padding: .35em 0; break-inside: avoid; }
 .receipt-items li + li { border-top: 1px dotted #bfcdd5; }
 .receipt-item-values, .receipt-items small { color: #40586b; }
+.receipt-items small { display: block; }
 .receipt-item-values strong { color: #1e3445; }
 .receipt-summary { margin: .55em 0 .75em; padding-top: .55em; border-top: 1px dashed #9fb3c0; break-inside: avoid; }
 .receipt-summary .receipt-total { margin-top: .45em; padding: .35em .5em; background: #e8f0f5; color: #173e56; font-size: 1.18em; font-weight: 800; }
@@ -417,10 +418,11 @@ main section.transaction-picker { min-height: 0; padding: 18px 20px; }
     overflow: visible; background: #fff; color: #000; border: 0; border-radius: 0; font: 9pt/1.3 Arial, sans-serif;
   }
   #sale-receipt[open][data-width="58"] { width: 48mm; font-size: 8.5pt; }
-  #sale-receipt[open] #receipt-details { width: 100%; max-width: none; padding: 0; border: 0; font-size: inherit; }
+  #sale-receipt[open] #receipt-details { width: 100%; max-width: none; padding: 0; border: 0; font-size: inherit; line-height: 1.24; }
   #sale-receipt::backdrop, #sale-receipt .receipt-actions, #sale-receipt .receipt-cash { display: none; }
   .receipt-company, .receipt-header h2 { font-family: inherit; }
   .receipt-company, .receipt-header h2, .receipt-item-values, .receipt-items small, .receipt-item-values strong { color: #000; }
+  .receipt-rows > div + div { margin-top: .12em; }
   .receipt-meta, .receipt-items li + li, .receipt-summary, .receipt-footer { border-color: #000; }
   .receipt-summary .receipt-total { padding-inline: 0; border-top: 1px solid #000; background: transparent; color: #000; }
   .receipt-section-title { break-after: avoid; }
