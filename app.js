@@ -464,6 +464,7 @@ function pointOfSale(){
   const accountId = db.accountId;
   const recovered = checkoutDraft?null:loadCheckoutDraft();
   const draft = checkoutDraft ??= recovered || emptyCheckoutDraft();
+  const showRecoveryNotice = Boolean(recovered && !draft.pending);
   const storeDraft = ()=>persistCheckoutDraft(draft,accountId);
   const customerOptions = ()=>{
     const customers=db.customers || [];
@@ -518,7 +519,7 @@ function pointOfSale(){
           <button id="pos-split" class="secondary small" type="button" aria-haspopup="dialog">Informar pagamentos</button>
         </div>
       </div>
-      ${recovered && !draft.pending?`<div id="pos-recovery-notice">
+      ${showRecoveryNotice?`<div id="pos-recovery-notice">
         <p role="status">Venda recuperada nesta aba.</p>
         <button id="pos-dismiss-recovery" class="secondary" type="button" aria-label="Fechar aviso de venda recuperada">×</button>
       </div>`:''}
@@ -588,11 +589,18 @@ function pointOfSale(){
   const pickerResults = find('#pos-picker-results');
   const cart = find('#pos-cart');
   const feedback = find('#pos-feedback');
-  const dismissRecovery = find('#pos-dismiss-recovery');
-  if(dismissRecovery){
+  if(showRecoveryNotice){
+    const recoveryNotice = find('#pos-recovery-notice');
+    const dismissRecovery = find('#pos-dismiss-recovery');
+    const hideRecoveryNotice = (restoreFocus=false)=>{
+      const moveFocus = restoreFocus || document.activeElement===dismissRecovery;
+      recoveryNotice.hidden = true;
+      if(moveFocus) search.focus();
+    };
+    const recoveryTimer = setTimeout(hideRecoveryNotice,6000);
     dismissRecovery.onclick = ()=>{
-      find('#pos-recovery-notice').hidden = true;
-      search.focus();
+      clearTimeout(recoveryTimer);
+      hideRecoveryNotice(true);
     };
   }
   const items = draft.items;

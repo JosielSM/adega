@@ -82,6 +82,8 @@ test('interface sends commands and reuses request ID after connection failure', 
   };
   const calls = [];
   const storage = new Map();
+  const timers = new Map();
+  let timerId = 0;
   let fail = false;
   let hold = false;
   let finish;
@@ -89,7 +91,9 @@ test('interface sends commands and reuses request ID after connection failure', 
   const context = vm.createContext({
     AbortSignal, Intl, Date, JSON, Number, String, Array, Object, Set, Math, Error, navigator:{onLine:true}, crypto: webcrypto,
     document: { body: { classList: { add() {}, remove() {} } }, querySelector: el, querySelectorAll: () => [] }, location: { hash: '' },
-    window: { addEventListener() {}, sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)} }, setTimeout: () => 1, clearTimeout() {},
+    window: { addEventListener() {}, sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)} },
+    setTimeout(callback,delay) { const id=++timerId; timers.set(id,{callback,delay}); return id; },
+    clearTimeout(id) { timers.delete(id); },
     fetch: async (url, options) => {
       if (url === '/api/command') {
         calls.push(JSON.parse(options.body));
@@ -275,10 +279,19 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.match(el('#content').innerHTML,/Venda recuperada nesta aba\./);
   assert.match(el('#content').innerHTML,/aria-label="Fechar aviso de venda recuperada"/);
   const recoveredCart = storage.get('adega.checkout.v1');
+  const [recoveryTimer] = [...timers].find(([,timer])=>timer.delay===6000);
   el('#pos-search').focused=false;
   el('#pos-dismiss-recovery').onclick();
   assert.equal(el('#pos-recovery-notice').hidden,true);
   assert.equal(el('#pos-search').focused,true);
+  assert.equal(timers.has(recoveryTimer),false);
+  vm.runInContext('checkoutDraft=undefined;pointOfSale()',context);
+  el('#pos-recovery-notice').hidden=false;
+  el('#pos-search').focused=false;
+  const automaticDismiss = [...timers.values()].find(timer=>timer.delay===6000);
+  automaticDismiss.callback();
+  assert.equal(el('#pos-recovery-notice').hidden,true);
+  assert.equal(el('#pos-search').focused,false);
   assert.equal(storage.get('adega.checkout.v1'),recoveredCart);
   assert.match(el('#pos-cart').innerHTML,/Caixa · 6 un/);
   vm.runInContext('db.products[0].pack_size=12',context);
