@@ -533,12 +533,18 @@ function pointOfSale(){
           </button>
         </div>
         <div class="pos-final actions">
-          <button id="pos-discount" class="secondary" type="button" aria-haspopup="dialog" hidden>Desconto</button>
+          <button id="pos-discount" class="secondary pos-icon-action" type="button" aria-haspopup="dialog" hidden>
+            <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+            Desconto
+          </button>
           <button id="pos-clear" class="pos-icon-action" type="button" hidden>
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
             ${draft.suspendedId?'Cancelar edição':'Cancelar nota'}
           </button>
-          <button id="pos-save-note" class="secondary" type="button" hidden>Deixar em aberto</button>
+          <button id="pos-save-note" class="secondary pos-icon-action" type="button" hidden>
+            <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M11 21H5V3h9l4 4v4M14 3v5h4M8 11h4"/><circle cx="17.5" cy="17.5" r="4.5"/><path d="M17.5 15v2.5h2"/></svg>
+            <span id="pos-save-note-label">Deixar em aberto</span>
+          </button>
           <button id="pos-finish" class="pos-icon-action" type="submit" aria-keyshortcuts="F9" title="Atalho F9" hidden>
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>
             <span id="pos-finish-label">Finalizar venda</span>
@@ -818,7 +824,7 @@ function pointOfSale(){
     const save=find('#pos-save-note');
     save.hidden=!hasNote;
     save.disabled=busy || draft.pending?.action==='checkout';
-    save.textContent=draft.pending?.action==='save_open_note'?'Confirmar salvamento':'Deixar em aberto';
+    find('#pos-save-note-label').textContent=draft.pending?.action==='save_open_note'?'Confirmar salvamento':'Deixar em aberto';
     find('#pos-count').textContent = items.reduce((sum,item)=>sum+item.quantity,0)+' itens';
     const finish=find('#pos-finish');
     finish.hidden=!hasNote;
@@ -1367,7 +1373,67 @@ function movementCsv(list){
 }
 function movementHistory(){content.innerHTML=heading('Movimentações','O histórico de entradas e saídas da sua distribuidora.','<button class="secondary" id="export-csv">Exportar CSV ↓</button>')+`<div class="card"><div class="card-head"><h2>Histórico completo</h2><span class="badge">${db.movements.length} registros</span></div><div class="toolbar"><select id="type-filter" aria-label="Tipo de movimentação"><option value="">Todos os tipos</option><option value="sale">Vendas</option><option value="purchase">Compras</option><option value="opening">Estoque inicial</option></select><input type="date" id="from-date" aria-label="Data inicial"><input type="date" id="to-date" aria-label="Data final"></div><div id="history-table"></div></div>`;const filter=()=>{const type=document.querySelector('#type-filter').value;const from=document.querySelector('#from-date').value;const to=document.querySelector('#to-date').value;return [...db.movements].reverse().filter(m=>{const day=new Date(m.date);const local=[day.getFullYear(),String(day.getMonth()+1).padStart(2,'0'),String(day.getDate()).padStart(2,'0')].join('-');return(!type||m.type===type)&&(!from||local>=from)&&(!to||local<=to)})};document.querySelectorAll('.toolbar input,.toolbar select').forEach(el=>el.onchange=()=>document.querySelector('#history-table').innerHTML=movementTable(filter()));document.querySelector('#history-table').innerHTML=movementTable(filter());document.querySelector('#export-csv').onclick=()=>download('Distribuidora-movimentacoes.csv',movementCsv(filter()),'text/csv;charset=utf-8') }
 function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function reports(){const sales=db.movements.filter(m=>m.type==='sale'&&!m.cancelledAt);const ranking=[...new Set(sales.map(m=>m.productId))].map(id=>({name:db.products.find(p=>p.id===id)?.name||sales.find(m=>m.productId===id).name,total:sales.filter(m=>m.productId===id).reduce((a,m)=>a+m.quantity,0)})).filter(p=>p.total).sort((a,b)=>b.total-a.total).slice(0,5);const days=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);const key=d.toLocaleDateString('pt-BR');return {label:d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}),value:sales.filter(m=>new Date(m.date).toLocaleDateString('pt-BR')===key).reduce((a,m)=>a+movementTotal(m),0)}});const max=Math.max(1,...days.map(d=>d.value));content.innerHTML=heading('Relatórios','Acompanhe o caixa e as vendas da distribuidora.')+cashReportPanel()+'<h2 class="report-overview-title">Resumo geral</h2>'+stats()+`<div class="grid"><div class="card"><div class="card-head"><div><h2>Vendas nos últimos 7 dias</h2><p>Receita diária em reais</p></div></div><div class="chart"><div class="chart-columns">${days.map(d=>`<div class="chart-column" style="height:${Math.max(1,d.value/max*100)}%" title="${d.label}: ${money(d.value)}"><span>${d.label}</span></div>`).join('')}</div></div></div><div class="card"><div class="card-head"><h2>Bebidas mais vendidas</h2></div>${ranking.length?ranking.map(p=>`<div class="bar-row"><div class="bar-label"><span>${esc(p.name)}</span><b>${p.total} un.</b></div><div class="bar"><span style="width:${p.total/ranking[0].total*100}%"></span></div></div>`).join(''):empty('Registre vendas para visualizar os destaques.')}</div></div><div class="card"><div class="card-head"><div><h2>Exportação de dados</h2><p>Baixe os registros exibidos pelo sistema em JSON. A recuperação do banco depende dos backups administrados no Supabase.</p></div><div class="actions"><button class="secondary" id="backup">Exportar dados ↓</button></div></div></div><div class="notice">O resumo geral usa todo o histórico. O lucro bruto considera o custo dos produtos.</div>`;document.querySelector('#backup').onclick=()=>download('Distribuidora-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(db,null,2),'application/json');connectCashReport();}
+function weeklySalesChart(sales,now=new Date()){
+  // Use UTC to step between calendar dates in the store's reporting time zone.
+  const cursor = new Date(cashDay(now)+'T00:00:00Z');
+  cursor.setUTCDate(cursor.getUTCDate()-6);
+  const days = new Map();
+  for(let index=0;index<7;index++){
+    days.set(cursor.toISOString().slice(0,10),{sold:0,cost:0});
+    cursor.setUTCDate(cursor.getUTCDate()+1);
+  }
+  for(const sale of sales){
+    const day = days.get(cashDay(sale.date));
+    if(!day) continue;
+    day.sold += cents(movementTotal(sale));
+    day.cost += sale.quantity*(sale.cost ?? 0);
+  }
+  const peak = Math.max(1,...Array.from(days.values(),day=>day.sold));
+  return `<div class="card" role="region" aria-labelledby="weekly-sales-title">
+    <div class="card-head"><div>
+      <h2 id="weekly-sales-title">Vendas nos últimos 7 dias</h2>
+      <p>Valor vendido e lucro bruto por dia</p>
+    </div></div>
+    <ol class="weekly-sales-days" role="list">
+      ${Array.from(days,([key,{sold,cost}])=>{
+        const grossProfit = sold/100-cost;
+        const [,month,day] = key.split('-');
+        return `<li class="weekly-sales-day">
+          <time datetime="${key}">${day}/${month}</time>
+          <div class="weekly-sales-track">
+            <div class="weekly-sales-bar" style="--sales-share:${sold/peak}">
+              <dl class="weekly-sales-values">
+                <div><dt>Vendido</dt><dd>${money(sold/100)}</dd></div>
+                <div><dt>Lucro bruto</dt><dd class="${grossProfit<0?'loss':'profit'}">${money(grossProfit)}</dd></div>
+              </dl>
+            </div>
+          </div>
+        </li>`;
+      }).join('')}
+    </ol>
+  </div>`;
+}
+function reports(){
+  const sales = db.movements.filter(m=>m.type==='sale'&&!m.cancelledAt);
+  const ranking = [...new Set(sales.map(m=>m.productId))].map(id=>({
+    name:db.products.find(p=>p.id===id)?.name || sales.find(m=>m.productId===id).name,
+    total:sales.filter(m=>m.productId===id).reduce((sum,m)=>sum+m.quantity,0)
+  })).filter(product=>product.total).sort((a,b)=>b.total-a.total).slice(0,5);
+  content.innerHTML = heading('Relatórios','Acompanhe o caixa e as vendas da distribuidora.')
+    + cashReportPanel()
+    + '<h2 class="report-overview-title">Resumo geral</h2>'
+    + stats()
+    + weeklySalesChart(sales)
+    + `<div class="card">
+      <div class="card-head"><h2>Bebidas mais vendidas</h2></div>
+      ${ranking.length?ranking.map(product=>`<div class="bar-row">
+        <div class="bar-label"><span>${esc(product.name)}</span><b>${product.total} un.</b></div>
+        <div class="bar"><span style="width:${product.total/ranking[0].total*100}%"></span></div>
+      </div>`).join(''):empty('Registre vendas para visualizar os destaques.')}
+    </div>
+    <div class="notice">O resumo geral usa todo o histórico. O lucro bruto considera o custo dos produtos.</div>`;
+  connectCashReport();
+}
 function animatePage(){if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;for(const element of [content]){if(element.hidden||!element.animate)continue;element.getAnimations().forEach(animation=>animation.cancel());element.animate([{opacity:.35,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:280,easing:'cubic-bezier(.2,.7,.2,1)'});}}
 document.querySelector('#close-modal').onclick=document.querySelector('#cancel-modal').onclick=()=>document.querySelector('#modal').close();
 function render(){

@@ -106,6 +106,16 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.match(el('#content').innerHTML, /<h1>Vendas<\/h1>/);
   assert.match(el('#content').innerHTML,/aria-label="Lista de clientes"/);
   assert.match(el('#content').innerHTML,/Nenhum cliente cadastrado/);
+  const week = vm.runInContext(`weeklySalesChart([
+    {date:'2026-01-01T02:30:00Z',quantity:6,price:5,cost:2.333333,lineTotal:25,payment:'A receber'},
+    {date:'2026-01-01T03:30:00Z',quantity:1,price:5,cost:7},
+    {date:'2025-12-25T20:00:00Z',quantity:1,price:99,cost:1}
+  ],new Date('2026-01-01T23:00:00Z'))`,context);
+  assert.equal((week.match(/class="weekly-sales-bar"/g) || []).length,7);
+  assert.match(week,/datetime="2025-12-26">26\/12<\/time>[\s\S]*?Vendido<\/dt><dd>R\$\s0,00/);
+  assert.match(week,/datetime="2025-12-31">31\/12<\/time>[\s\S]*?--sales-share:1[\s\S]*?Vendido<\/dt><dd>R\$\s25,00[\s\S]*?Lucro bruto<\/dt><dd class="profit">R\$\s11,00/);
+  assert.match(week,/datetime="2026-01-01">01\/01<\/time>[\s\S]*?Lucro bruto<\/dt><dd class="loss">-R\$\s2,00/);
+  assert.doesNotMatch(week,/99,00/);
   fail = true;
   assert.equal(await vm.runInContext("globalThis.source={};saveCommand('movement',{id:'product',type:'sale',quantity:1,price:10},source)", context), false);
   fail = false;
@@ -290,7 +300,7 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.equal(firstSave.action,'save_open_note');
   assert.equal(firstSave.payload.party,'Joana');
   assert.equal(firstSave.payload.items[0].name,'Bebida');
-  assert.match(el('#pos-save-note').textContent,/Confirmar salvamento/);
+  assert.equal(el('#pos-save-note-label').textContent,'Confirmar salvamento');
   assert.equal(el('#pos-finish').disabled,true);
   vm.runInContext('checkoutDraft=undefined;pointOfSale()',context);
   assert.match(el('#pos-feedback').textContent,/nota pendente/);
