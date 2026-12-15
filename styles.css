@@ -632,6 +632,19 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 #pos-change-card[data-state="waiting"] { background: #fff1c5; }
 #pos-change-card[data-state="short"] { border-color: #c87069; background: #fce4e2; color: #771e24; }
 #pos-change-card[data-state="exact"] { border-color: #78a38d; background: #e0f1e8; color: #1d4a34; }
+#pos-recovery-notice:not([hidden]) {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 4px 9px;
+  border: 1px solid #b5cddd;
+  background: #eef6fc;
+  color: #184968;
+}
+#pos-recovery-notice p { margin: 0; }
+#pos-dismiss-recovery { flex: none; min-width: 36px; min-height: 36px; padding: 0; font-size: 1.375rem; line-height: 1; }
 #pos-feedback { grid-column: 1 / -1; margin: 0; padding: 6px 9px; background: #fff2e5; color: #8c3828; }
 .pos-action-bar {
   grid-column: 1 / -1;

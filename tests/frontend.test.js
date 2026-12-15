@@ -272,7 +272,15 @@ test('interface sends commands and reuses request ID after connection failure', 
   assert.match(el('#pos-cart').innerHTML,/Caixa · 6 un/);
   vm.runInContext('checkoutDraft=undefined;pointOfSale()',context);
   assert.match(el('#pos-cart').innerHTML,/Caixa · 6 un/);
-  assert.match(el('#pos-feedback').textContent,/Venda recuperada/);
+  assert.match(el('#content').innerHTML,/Venda recuperada nesta aba\./);
+  assert.match(el('#content').innerHTML,/aria-label="Fechar aviso de venda recuperada"/);
+  const recoveredCart = storage.get('adega.checkout.v1');
+  el('#pos-search').focused=false;
+  el('#pos-dismiss-recovery').onclick();
+  assert.equal(el('#pos-recovery-notice').hidden,true);
+  assert.equal(el('#pos-search').focused,true);
+  assert.equal(storage.get('adega.checkout.v1'),recoveredCart);
+  assert.match(el('#pos-cart').innerHTML,/Caixa · 6 un/);
   vm.runInContext('db.products[0].pack_size=12',context);
   el('#pos-results').onclick({target:{closest:()=>({dataset:{product:'pack-product',mode:'pack'}})}});
   assert.match(el('#pos-feedback').textContent,/embalagem .* mudou/);

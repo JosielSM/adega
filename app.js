@@ -518,6 +518,10 @@ function pointOfSale(){
           <button id="pos-split" class="secondary small" type="button" aria-haspopup="dialog">Informar pagamentos</button>
         </div>
       </div>
+      ${recovered && !draft.pending?`<div id="pos-recovery-notice">
+        <p role="status">Venda recuperada nesta aba.</p>
+        <button id="pos-dismiss-recovery" class="secondary" type="button" aria-label="Fechar aviso de venda recuperada">×</button>
+      </div>`:''}
       <p id="pos-feedback" role="alert"></p>
       <div class="pos-action-bar">
         <div class="pos-tools actions" role="group" aria-label="Funções do caixa">
@@ -584,6 +588,13 @@ function pointOfSale(){
   const pickerResults = find('#pos-picker-results');
   const cart = find('#pos-cart');
   const feedback = find('#pos-feedback');
+  const dismissRecovery = find('#pos-dismiss-recovery');
+  if(dismissRecovery){
+    dismissRecovery.onclick = ()=>{
+      find('#pos-recovery-notice').hidden = true;
+      search.focus();
+    };
+  }
   const items = draft.items;
   const shiftButton = find('#pos-shift');
   const shiftLabel = find('#pos-shift-label');
@@ -1140,7 +1151,7 @@ function pointOfSale(){
   if(draft.pending){
     setCheckoutEditing(false);
     feedback.textContent = draft.pending.action==='save_open_note'?'Confirme o salvamento da nota pendente.':'Verifique a situação da venda pendente.';
-  } else if(recovered) feedback.textContent = 'Venda recuperada nesta aba.';
+  }
   search.focus();
 }
 
