@@ -638,7 +638,7 @@ body:not(.auth-mode) dialog { border-radius:3px; }
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px 14px;
+  gap: 8px;
   flex-wrap: wrap;
   margin-inline: -12px;
   padding: 8px 12px;
@@ -648,14 +648,20 @@ body:not(.auth-mode) dialog { border-radius:3px; }
 .pos-tools, .pos-final { align-items: center; gap: 6px; }
 #pos-withdrawal { border-color: #dbbca5; background: #fff6ed; color: #754326; }
 #pos-withdrawal:hover { background: #f7e8da; }
-.pos-final { margin-inline-start: auto; }
-.pos-final button[hidden] { display: none; }
-.pos-icon-action:not([hidden]) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.pos-final:not(:has(> button:not([hidden]))), .pos-action-bar button[hidden] { display: none; }
+.pos-action-bar button:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 2.75rem;
+  padding: 0 8px;
+  line-height: 1.2;
+}
 .pos-icon-action svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-:is(#pos-shift, #pos-last-receipt) { min-height: 36px; }
 :is(#pos-shift, #pos-last-receipt):focus-visible { outline: 2px solid #174468; outline-offset: 2px; }
 :is(#pos-shift, #pos-last-receipt):hover { filter: none; }
-#pos-shift { min-width: 126px; background: #e6f4ea; color: #195539; border-color: #79a98c; }
+#pos-shift { min-width: 120px; background: #e6f4ea; color: #195539; border-color: #79a98c; }
 #pos-shift:hover { background: #d3ebdc; }
 #pos-shift[data-cash-action="close"] { background: #ffedcf; color: #783f12; border-color: #c39155; }
 #pos-shift[data-cash-action="close"]:hover { background: #f8e0b9; }
@@ -692,9 +698,8 @@ body:not(.auth-mode) dialog { border-radius:3px; }
   #pos-brand-logo { width: 76px; }
   .pos-payment-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pos-payment-fields > :last-child { grid-column: 1 / -1; max-width: 15rem; }
-  .pos-action-bar, .pos-tools, .pos-final { flex-wrap: wrap; }
-  .pos-final { width: 100%; margin-inline-start: 0; }
-  #pos-finish { flex: 1; }
+  .pos-tools, .pos-final { width: 100%; }
+  .pos-action-bar button { flex: 1 1 8.25rem; }
 }
 
 .cash-entry-history { max-height: 22dvh; }
