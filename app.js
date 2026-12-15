@@ -526,7 +526,10 @@ function pointOfSale(){
             <svg class="pos-shift-close-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4m-4 4v2"/></svg>
             <span id="pos-shift-label">${shift?'Fechar caixa':'Abrir caixa'}</span>
           </button>
-          <button class="secondary" id="pos-withdrawal" type="button">Sangria de caixa</button>
+          <button class="secondary pos-icon-action" id="pos-withdrawal" type="button" aria-haspopup="dialog" aria-controls="modal">
+            <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M13 16H3V4h18v8M18 12v9m-3-3 3 3 3-3"/><circle cx="11" cy="10" r="2"/></svg>
+            Sangria de caixa
+          </button>
           <button class="secondary pos-icon-action" id="pos-last-receipt" type="button" aria-haspopup="dialog" aria-controls="sale-receipt" title="Segunda via do último comprovante">
             <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="m6 3 2 2 2-2 2 2 2-2 2 2 2-2v18l-2-2-2 2-2-2-2 2-2-2-2 2V3m3 6h6m-6 4h6"/></svg>
             Segunda via
