@@ -517,6 +517,23 @@ function pointOfSale(){
   const recovered = checkoutDraft?null:loadCheckoutDraft();
   const draft = checkoutDraft ??= recovered || emptyCheckoutDraft();
   const showRecoveryNotice = Boolean(recovered && !draft.pending);
+  const keys = {
+    help:'F1', search:'F2', browse:'Shift+F2', quantity:'F4', discount:'Shift+F4',
+    customers:'F8', save:'Shift+F8', finish:'F9', shift:'Shift+F9'
+  };
+  const keycap = (key,decorative=true)=>`<kbd class="pos-keycap"${decorative?' aria-hidden="true"':''}>${key.replace('+',' + ')}</kbd>`;
+  const shortcutHelp = [
+    [keys.help,'Consultar atalhos', 'Shift+F1'],
+    [keys.search,'Voltar ao campo de código de barras ou busca'],
+    [keys.browse,'Abrir a busca de produtos'],
+    [keys.quantity,'Editar quantidade do último item'],
+    [keys.discount,'Abrir descontos da venda'],
+    [keys.customers,'Abrir Clientes e notas em aberto'],
+    [keys.save,'Deixar a nota em aberto'],
+    [keys.finish,'Finalizar a venda'],
+    [keys.shift,'Abrir ou fechar o caixa'],
+    ['Esc','Voltar à busca ou fechar uma janela']
+  ];
   const storeDraft = ()=>persistCheckoutDraft(draft,accountId);
   const customerOptions = ()=>{
     const customers=db.customers || [];
@@ -532,16 +549,24 @@ function pointOfSale(){
         <img id="pos-brand-logo" src="${esc(brandLogo)}" alt="${esc(brandName)}" width="240" height="240">
       </div>
       <div class="pos-items">
-        <div class="pos-panel-title"><h1>${draft.suspendedId?'Editar nota em aberto':'Vendas'}</h1><span id="pos-count" aria-live="polite">0 itens</span></div>
-        <div id="pos-cart" class="table-wrap" tabindex="0" aria-label="Itens da venda"></div>
+        <div class="pos-panel-title">
+          <div class="pos-panel-heading">
+            <h1>${draft.suspendedId?'Editar nota em aberto':'Vendas'}</h1><span id="pos-count" aria-live="polite">0 itens</span>
+          </div>
+          <div class="pos-panel-actions">
+            <a id="pos-customers" href="#clientes" class="secondary pos-panel-action" aria-keyshortcuts="${keys.customers}">Clientes ${keycap(keys.customers)}</a>
+            <button id="pos-shortcuts-open" class="secondary pos-panel-action" type="button" aria-haspopup="dialog" aria-controls="pos-shortcuts" aria-keyshortcuts="${keys.help} Shift+F1">Atalhos ${keycap(keys.help)}</button>
+          </div>
+        </div>
+        <div id="pos-cart" class="table-wrap" tabindex="0" aria-label="Itens da venda" aria-keyshortcuts="${keys.quantity}"></div>
       </div>
     </div>
     <div class="pos-console">
       <div class="pos-lookup" id="pos-lookup">
-        <label for="pos-search">Código de barras, nome ou categoria</label>
+        <label for="pos-search">Código de barras, nome ou categoria ${keycap(keys.search)}</label>
         <div class="pos-lookup-controls">
-          <input id="pos-search" type="search" autocomplete="off" aria-keyshortcuts="F2" placeholder="Escaneie ou digite para buscar">
-          <button class="secondary" id="pos-browse" type="button" aria-haspopup="dialog" aria-controls="pos-product-picker">Buscar produtos</button>
+          <input id="pos-search" type="search" autocomplete="off" aria-keyshortcuts="${keys.search}" placeholder="Escaneie ou digite para buscar">
+          <button class="secondary" id="pos-browse" type="button" aria-haspopup="dialog" aria-controls="pos-product-picker" aria-keyshortcuts="${keys.browse}">Buscar produtos ${keycap(keys.browse)}</button>
         </div>
         <div class="pos-catalog-panel" id="pos-catalog-panel" hidden>
           <button class="secondary" id="pos-category-suggestion" type="button" aria-haspopup="dialog" aria-controls="pos-product-picker" hidden></button>
@@ -572,10 +597,11 @@ function pointOfSale(){
       </div>
       <div class="pos-action-bar">
         <div class="pos-tools actions" role="group" aria-label="Funções do caixa">
-          <button class="secondary pos-icon-action" id="pos-shift" type="button" aria-haspopup="dialog" aria-controls="modal" data-cash-action="${shift?'close':'open'}">
+          <button class="secondary pos-icon-action pos-shortcut-action" id="pos-shift" type="button" aria-haspopup="dialog" aria-controls="modal" aria-keyshortcuts="${keys.shift}" data-cash-action="${shift?'close':'open'}">
             <svg class="pos-shift-open-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0M12 15v2"/></svg>
             <svg class="pos-shift-close-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4m-4 4v2"/></svg>
             <span id="pos-shift-label">${shift?'Fechar caixa':'Abrir caixa'}</span>
+            ${keycap(keys.shift)}
           </button>
           <button class="secondary pos-icon-action" id="pos-withdrawal" type="button" aria-haspopup="dialog" aria-controls="modal">
             <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M13 16H3V4h18v8M18 12v9m-3-3 3 3 3-3"/><circle cx="11" cy="10" r="2"/></svg>
@@ -587,21 +613,24 @@ function pointOfSale(){
           </button>
         </div>
         <div class="pos-final actions">
-          <button id="pos-discount" class="secondary pos-icon-action" type="button" aria-haspopup="dialog" hidden>
+          <button id="pos-discount" class="secondary pos-icon-action pos-shortcut-action" type="button" aria-haspopup="dialog" aria-keyshortcuts="${keys.discount}" hidden>
             <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2"/><circle cx="17" cy="17" r="2"/></svg>
-            Desconto
+            <span>Desconto</span>
+            ${keycap(keys.discount)}
           </button>
           <button id="pos-clear" class="pos-icon-action" type="button" hidden>
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
             ${draft.suspendedId?'Cancelar edição':'Cancelar nota'}
           </button>
-          <button id="pos-save-note" class="secondary pos-icon-action" type="button" hidden>
+          <button id="pos-save-note" class="secondary pos-icon-action pos-shortcut-action" type="button" aria-keyshortcuts="${keys.save}" hidden>
             <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M11 21H5V3h9l4 4v4M14 3v5h4M8 11h4"/><circle cx="17.5" cy="17.5" r="4.5"/><path d="M17.5 15v2.5h2"/></svg>
             <span id="pos-save-note-label">Deixar em aberto</span>
+            ${keycap(keys.save)}
           </button>
-          <button id="pos-finish" class="pos-icon-action" type="submit" aria-keyshortcuts="F9" title="Atalho F9" hidden>
+          <button id="pos-finish" class="pos-icon-action pos-shortcut-action" type="submit" aria-keyshortcuts="${keys.finish}" hidden>
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>
             <span id="pos-finish-label">Finalizar venda</span>
+            ${keycap(keys.finish)}
           </button>
         </div>
       </div>
@@ -616,6 +645,17 @@ function pointOfSale(){
       <button id="pos-dismiss-recovery" class="secondary pos-notice-dismiss" type="button" aria-label="Fechar aviso de venda recuperada">×</button>
     </div>`:''}
   </div>
+  <dialog id="pos-shortcuts" aria-labelledby="pos-shortcuts-title">
+    <div class="modal-heading">
+      <h2 id="pos-shortcuts-title">Atalhos do caixa</h2>
+      <form method="dialog"><button class="icon-button" aria-label="Fechar atalhos" autofocus>×</button></form>
+    </div>
+    <dl class="pos-shortcut-list">
+      ${shortcutHelp.map(([key,label,alternative])=>`<div>
+        <dt>${keycap(key,false)}${alternative?' ou '+keycap(alternative,false):''}</dt><dd>${label}</dd>
+      </div>`).join('')}
+    </dl>
+  </dialog>
   <dialog id="pos-product-picker" class="pos-product-picker" aria-labelledby="pos-picker-title">
     <div class="pos-picker-heading">
       <h2 id="pos-picker-title">Buscar produtos</h2>
@@ -633,6 +673,10 @@ function pointOfSale(){
   const find = selector=>document.querySelector(selector);
   const search = find('#pos-search');
   const form = find('#pos-checkout');
+  const shortcutsButton = find('#pos-shortcuts-open');
+  const shortcutsDialog = find('#pos-shortcuts');
+  const customersLink = find('#pos-customers');
+  const finishButton = find('#pos-finish');
   const results = find('#pos-results');
   const lookup = find('#pos-lookup');
   const catalogPanel = find('#pos-catalog-panel');
@@ -765,25 +809,53 @@ function pointOfSale(){
       ...(draft.suspendedId?{id:draft.suspendedId,version:draft.suspendedVersion}:{})
     };
     if(await submitSaleAction('save_open_note',payload,event.currentTarget)){
-      toast('Nota salva em Clientes → Notas em aberto.');
       if(form.isConnected) render();
+      toast('Nota salva em Clientes → Notas em aberto.');
     }
   };
-  form.onkeydown = event=>{
-    if(event.isComposing || event.defaultPrevented) return;
-    if(event.key==='F2' || event.key==='Escape'){
+  const focusSearch = ()=>{
+    setLookupOpen(false);
+    search.focus();
+    search.select?.();
+  };
+  const commitFocusedQuantity = ()=>{
+    const focused = document.activeElement;
+    if(!focused?.matches('[data-quantity]') || commitCartQuantity(focused)) return true;
+    focused.reportValidity();
+    return false;
+  };
+  customersLink.onclick = event=>{
+    if(!commitFocusedQuantity()) event.preventDefault();
+  };
+  shortcutsButton.onclick = ()=>shortcutsDialog.showModal();
+  shortcutsDialog.onclose = ()=>shortcutsButton.focus({preventScroll:true});
+  const shortcuts = new Map([
+    [keys.help,()=>shortcutsButton.click()],
+    ['Shift+F1',()=>shortcutsButton.click()],
+    [keys.search,focusSearch],
+    ['Escape',focusSearch],
+    [keys.browse,()=>browse.click()],
+    [keys.quantity,()=>{
+      if(!draft.pending) [...cart.querySelectorAll('[data-quantity]')].at(-1)?.focus();
+    }],
+    [keys.discount,()=>find('#pos-discount').click()],
+    [keys.customers,()=>customersLink.click()],
+    [keys.save,()=>{
+      const save=find('#pos-save-note');
+      if(!save.hidden) save.click();
+    }],
+    [keys.finish,()=>{
+      if(!finishButton.hidden && !finishButton.disabled && commitFocusedQuantity()) form.requestSubmit(finishButton);
+    }],
+    [keys.shift,()=>shiftButton.click()],
+  ]);
+  form.adegaKeydown = event=>{
+    if(event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if(document.body.classList.contains('menu-open') || document.querySelector('dialog[open]')?.open) return;
+    const action = shortcuts.get(event.shiftKey?'Shift+'+event.key:event.key);
+    if(action){
       event.preventDefault();
-      setLookupOpen(false);
-      search.focus();
-      search.select?.();
-    } else if(event.key==='F4' && items.length && !draft.pending){
-      event.preventDefault();
-      const quantities = cart.querySelectorAll('[data-quantity]');
-      quantities[quantities.length-1]?.focus();
-    } else if(event.key==='F9' && items.length && draft.pending?.action!=='save_open_note'){
-      event.preventDefault();
-      if(event.target.matches('[data-quantity]') && !commitCartQuantity(event.target)) return;
-      form.requestSubmit();
+      if(!event.repeat && !busy) action();
     }
   };
 
@@ -864,7 +936,7 @@ function pointOfSale(){
   pickerSearch.oninput = pickerCategory.onchange = paintPicker;
   function paintCart(){
     const removed=draft.removedItems.map(recoverNoteLine).filter(Boolean);
-    cart.innerHTML = items.length || removed.length?`<table><thead><tr><th scope="col">Produto</th><th scope="col">Qtd.</th><th scope="col">Preço unit.</th><th scope="col">Subtotal</th><th scope="col">Ação</th></tr></thead>
+    cart.innerHTML = items.length || removed.length?`<table><thead><tr><th scope="col">Produto</th><th scope="col">Qtd. ${keycap(keys.quantity)}</th><th scope="col">Preço unit.</th><th scope="col">Subtotal</th><th scope="col">Ação</th></tr></thead>
       <tbody>${items.map((item,index)=>`<tr><td><strong>${esc(item.name)}</strong><small>${esc(item.label)}${item.mode==='pack'?` · ${esc(item.packSize)} un.`:''}</small></td>
         <td><input type="number" min="1" step="1" required value="${item.quantity}" data-quantity="${index}" title="F4 para editar a quantidade do último item" aria-label="Quantidade de ${esc(item.name)} em ${esc(item.label)}"></td>
         <td class="pos-unit-price">${money(item.price)}</td>
@@ -1567,4 +1639,5 @@ window.addEventListener('beforeunload',event=>{
  event.preventDefault();
  event.returnValue = '';
 });
+window.addEventListener('keydown',event=>document.querySelector('#pos-checkout')?.adegaKeydown?.(event));
 window.addEventListener('hashchange',render);start();
