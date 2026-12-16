@@ -13,6 +13,7 @@ let renderedPage=null;
 let checkoutDraft;
 let sessionGeneration=0;
 const checkoutStorageKey = 'adega.checkout.v1';
+const customersShortcut = 'F8';
 const emptyCheckoutDraft = ()=>({items:[],removedItems:[],party:'',customerId:'',payment:'Pix',tender:'',orderDiscount:0,payments:[],splitTender:null,suspendedId:'',suspendedVersion:null,pending:null});
 const hasCheckoutDraft = draft=>Boolean(draft && (draft.items.length || draft.removedItems?.length || draft.suspendedId || draft.pending));
 const noteLine = item=>({id:item.id,mode:item.mode,quantity:item.quantity,price:item.price,name:item.name,packLabel:item.label,...(item.mode==='pack'?{packSize:item.packSize}:{}),...(item.discount?{discount:item.discount}:{})});
@@ -353,6 +354,10 @@ function customers(){
   }).sort((a,b)=>new Date(b.updated)-new Date(a.updated));
   content.innerHTML = `<div class="customers-page">
     ${heading('Clientes','Consulte e edite as notas em aberto de cada cliente.',`<div class="actions">
+      <a id="customer-back-to-sales" href="#vendas" class="secondary pos-panel-action pos-icon-action" aria-keyshortcuts="${customersShortcut}">
+        <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M5 12h14"/></svg>
+        Voltar para Vendas <kbd class="pos-keycap" aria-hidden="true">${customersShortcut}</kbd>
+      </a>
       <button id="customer-receivables" class="secondary" type="button">Recebimentos</button>
     </div>`)}
     <div class="customers-workspace">
@@ -588,7 +593,7 @@ function pointOfSale(){
   const showRecoveryNotice = Boolean(recovered && !draft.pending);
   const keys = {
     help:'F1', search:'F2', browse:'Shift+F2', quantity:'F4', discount:'Shift+F4',
-    customers:'F8', save:'Shift+F8', finish:'F9', shift:'Shift+F9'
+    customers:customersShortcut, save:'Shift+F8', finish:'F9', shift:'Shift+F9'
   };
   const keycap = (key,decorative=true)=>`<kbd class="pos-keycap"${decorative?' aria-hidden="true"':''}>${key.replace('+',' + ')}</kbd>`;
   const shortcutHelp = [
@@ -597,7 +602,7 @@ function pointOfSale(){
     [keys.browse,'Abrir a busca de produtos'],
     [keys.quantity,'Editar quantidade do último item'],
     [keys.discount,'Abrir descontos da venda'],
-    [keys.customers,'Abrir Clientes e notas em aberto'],
+    [keys.customers,'Alternar entre Vendas e Clientes'],
     [keys.save,'Deixar a nota em aberto'],
     [keys.finish,'Finalizar a venda'],
     [keys.shift,'Abrir ou fechar o caixa'],
@@ -928,8 +933,6 @@ function pointOfSale(){
     [keys.shift,()=>shiftButton.click()],
   ]);
   form.adegaKeydown = event=>{
-    if(event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-    if(document.body.classList.contains('menu-open') || document.querySelector('dialog[open]')?.open) return;
     const action = shortcuts.get(event.shiftKey?'Shift+'+event.key:event.key);
     if(action){
       event.preventDefault();
@@ -1717,5 +1720,16 @@ window.addEventListener('beforeunload',event=>{
  event.preventDefault();
  event.returnValue = '';
 });
-window.addEventListener('keydown',event=>document.querySelector('#pos-checkout')?.adegaKeydown?.(event));
+window.addEventListener('keydown',event=>{
+  if(event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  const checkout = document.querySelector('#pos-checkout');
+  const back = event.key===customersShortcut && !event.shiftKey
+    ? document.querySelector('#customer-back-to-sales') : null;
+  if(!checkout && !back) return;
+  if(document.body.classList.contains('menu-open') || document.querySelector('dialog[open]')?.open) return;
+  if(back){
+    event.preventDefault();
+    if(!event.repeat && !busy) back.click();
+  } else checkout?.adegaKeydown?.(event);
+});
 window.addEventListener('hashchange',render);start();

@@ -839,6 +839,7 @@ a.pos-panel-action:hover { background: #eaf0f4; }
 }
 
 .customers-page { width: 100%; max-width: 1180px; margin-inline: auto; }
+#customer-back-to-sales { min-height: 44px; }
 .customers-workspace { display: grid; align-items: stretch; gap: 16px; }
 .customers-workspace > .card {
   display: grid;

@@ -23,6 +23,7 @@ test('Clientes routes to editable notes, shows active totals, and keeps receivab
     ]
   };
   const nodes = new Map();
+  const listeners = new Map();
   const node = selector => {
     if (!nodes.has(selector)) nodes.set(selector, {
       value:'',innerHTML:'',textContent:'',style:{},
@@ -36,14 +37,28 @@ test('Clientes routes to editable notes, shows active totals, and keeps receivab
   };
   const context = vm.createContext({
     AbortSignal, navigator:{onLine:true}, location:{hash:'#clientes'},
-    document:{body:{classList:{remove() {}}},querySelector:node,querySelectorAll:()=>[]},
-    window:{addEventListener() {}}, setTimeout:()=>1, clearTimeout(){}, fetch:async()=>Response.json(state)
+    document:{body:{classList:{remove() {}, contains:()=>false}},querySelector:node,querySelectorAll:()=>[]},
+    window:{addEventListener(type,handler){listeners.set(type,handler);}}, setTimeout:()=>1, clearTimeout(){}, fetch:async()=>Response.json(state)
   });
   vm.runInContext(await readFile(new URL('../app.js', import.meta.url), 'utf8'), context);
   await new Promise(resolve=>setImmediate(resolve));
   vm.runInContext('resumeOpenNote = id => {globalThis.noteToEdit = id;};',context);
 
   assert.match(node('#content').innerHTML, /<h1>Clientes<\/h1>/);
+  assert.match(node('#content').innerHTML, /id="customer-back-to-sales" href="#vendas"[^>]*aria-keyshortcuts="F8"/);
+  const openSales = node('#customer-back-to-sales');
+  openSales.click = ()=>{context.location.hash='#vendas';};
+  const f8 = (options={})=>listeners.get('keydown')({key:'F8',preventDefault(){},...options});
+  f8({repeat:true});
+  f8({shiftKey:true});
+  assert.equal(context.location.hash,'#clientes');
+  node('dialog[open]').open=true;
+  f8();
+  assert.equal(context.location.hash,'#clientes');
+  node('dialog[open]').open=false;
+  f8();
+  assert.equal(context.location.hash,'#vendas');
+  context.location.hash='#clientes';
   assert.match(node('#content').innerHTML, /class="card customer-directory"[\s\S]*class="card customer-notes"/);
   assert.match(node('#content').innerHTML, /Buscar por nome ou telefone/);
   const directoryResults = node('#customer-directory-results');
