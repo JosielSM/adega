@@ -332,6 +332,16 @@ function showReceipt(sale,{tender,copy=false}={}){
 
 
 function customers(){
+  const readPanel = panel=>{
+    const results = content.querySelector('#customer-'+panel+'-results');
+    return {
+      query:content.querySelector('#customer-'+panel+'-search')?.value ?? '',
+      top:results?.scrollTop ?? 0,
+      left:results?.scrollLeft ?? 0
+    };
+  };
+  const directoryView = readPanel('directory');
+  const notesView = readPanel('note');
   const registered = db.customers || [];
   const nameById = new Map(registered.map(customer=>[customer.id,customer.name]));
   const notes = (db.suspended || []).filter(note=>typeof note?.id==='string' && Array.isArray(note.payload?.items)).map(note=>{
@@ -351,41 +361,65 @@ function customers(){
           <h2 id="customer-directory-title">Clientes cadastrados</h2>
           <button id="customer-register" type="button" class="secondary small">Cadastrar cliente</button>
         </div>
-        ${registered.length?`<ul class="customer-directory-list" role="list">
-          ${registered.map(customer=>`<li>
-            <div class="customer-directory-details">
-              <strong>${esc(customer.name)}</strong>
-              ${customer.phone?`<small>${esc(customer.phone)}</small>`:''}
-            </div>
-            <div class="customer-directory-actions">
-              <button class="secondary small" type="button" data-customer-id="${esc(customer.id)}" data-customer-action="edit" aria-label="Editar cliente ${esc(customer.name)}">Editar</button>
-              <button class="danger small" type="button" data-customer-id="${esc(customer.id)}" data-customer-action="delete" aria-label="Excluir cliente ${esc(customer.name)}">Excluir</button>
-            </div>
-          </li>`).join('')}
-        </ul>`:'<p class="customers-empty">Nenhum cliente cadastrado.</p>'}
+        <div class="toolbar"><label class="customers-search">Buscar por nome ou telefone<input id="customer-directory-search" type="search" autocomplete="off"></label></div>
+        <div id="customer-directory-results" class="customer-panel-results" role="region" tabindex="0" aria-label="Resultados de clientes cadastrados"></div>
       </div>
       <div class="card customer-notes" aria-labelledby="open-notes-title">
         <div class="card-head"><h2 id="open-notes-title">Notas em aberto</h2></div>
         <div class="toolbar"><label class="customers-search">Buscar por cliente ou número da nota<input id="customer-note-search" type="search" autocomplete="off"></label></div>
-        <div id="customer-note-results"></div>
+        <div id="customer-note-results" class="customer-panel-results" role="region" tabindex="0" aria-label="Resultados de notas em aberto"></div>
       </div>
     </div>
   </div>`;
-  const search = content.querySelector('#customer-note-search');
-  const results = content.querySelector('#customer-note-results');
+  const directoryResults = content.querySelector('#customer-directory-results');
+  const noteResults = content.querySelector('#customer-note-results');
   const normalized = value=>value.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
-  const paint = ()=>{
-    const term = normalized(search.value.trim());
+  const digits = value=>String(value ?? '').replace(/\D/g,'');
+  const paintDirectory = query=>{
+    const term = normalized(query.trim());
+    const phoneTerm = /^[\d+().\s-]+$/.test(term)?digits(term):'';
+    const matches = registered.filter(customer=>normalized(customer.name).includes(term)
+      || (phoneTerm && digits(customer.phone).includes(phoneTerm)));
+    directoryResults.innerHTML = matches.length?`<ul class="customer-directory-list" role="list">
+      ${matches.map(customer=>`<li>
+        <div class="customer-directory-details">
+          <strong>${esc(customer.name)}</strong>
+          ${customer.phone?`<small>${esc(customer.phone)}</small>`:''}
+        </div>
+        <div class="customer-directory-actions">
+          <button class="secondary small" type="button" data-customer-id="${esc(customer.id)}" data-customer-action="edit" aria-label="Editar cliente ${esc(customer.name)}">Editar</button>
+          <button class="danger small" type="button" data-customer-id="${esc(customer.id)}" data-customer-action="delete" aria-label="Excluir cliente ${esc(customer.name)}">Excluir</button>
+        </div>
+      </li>`).join('')}
+    </ul>`:`<p class="customers-empty" role="status">${term?'Nenhum cliente encontrado.':'Nenhum cliente cadastrado.'}</p>`;
+  };
+  const paintNotes = query=>{
+    const term = normalized(query.trim());
     const matches = notes.filter(note=>normalized(note.name).includes(term) || note.id.toLowerCase().includes(term));
-    results.innerHTML = matches.length?`<div class="table-wrap"><table aria-labelledby="open-notes-title"><thead><tr>
+    noteResults.innerHTML = matches.length?`<table aria-labelledby="open-notes-title"><thead><tr>
       <th scope="col">Nota</th><th scope="col">Cliente</th><th scope="col">Última alteração</th><th scope="col">Itens</th><th scope="col">Total</th><th scope="col">Ações</th>
     </tr></thead><tbody>${matches.map(note=>`<tr>
       <td>${esc(note.id.slice(0,8))}</td><td class="product-name">${esc(note.name)}</td><td>${note.updated?date(note.updated):'—'}</td><td>${note.lines}</td><td><strong>${note.total===null?'—':money(note.total)}</strong></td>
       <td><button class="secondary small" type="button" aria-label="Editar nota de ${esc(note.name)}" data-edit-note="${esc(note.id)}">Editar nota</button></td>
-    </tr>`).join('')}</tbody></table></div>`:`<p class="customers-empty" role="status">${term?'Nenhuma nota encontrada para esta busca.':'Nenhuma nota em aberto.'}</p>`;
+    </tr>`).join('')}</tbody></table>`:`<p class="customers-empty" role="status">${term?'Nenhuma nota encontrada para esta busca.':'Nenhuma nota em aberto.'}</p>`;
   };
-  search.oninput = paint;
-  results.onclick = event=>{
+  const bindSearch = (selector,results,view,paint)=>{
+    const input = content.querySelector(selector);
+    let query = view.query;
+    input.value = query;
+    paint(query);
+    results.scrollTop = view.top;
+    results.scrollLeft = view.left;
+    input.oninput = ()=>{
+      if(input.value===query) return;
+      query = input.value;
+      paint(query);
+      results.scrollTop = 0;
+    };
+  };
+  bindSearch('#customer-directory-search',directoryResults,directoryView,paintDirectory);
+  bindSearch('#customer-note-search',noteResults,notesView,paintNotes);
+  noteResults.onclick = event=>{
     const button = event.target.closest('[data-edit-note]');
     if(button) resumeOpenNote(button.dataset.editNote);
   };
@@ -398,7 +432,6 @@ function customers(){
   };
   content.querySelector('#customer-register').onclick = ()=>customerModal();
   content.querySelector('#customer-receivables').onclick = receivablesModal;
-  paint();
 }
 
 function customerModal(customer){
@@ -599,7 +632,10 @@ function pointOfSale(){
             <h1>${draft.suspendedId?'Editar nota em aberto':'Vendas'}</h1><span id="pos-count" aria-live="polite">0 itens</span>
           </div>
           <div class="pos-panel-actions">
-            <a id="pos-customers" href="#clientes" class="secondary pos-panel-action" aria-keyshortcuts="${keys.customers}">Clientes ${keycap(keys.customers)}</a>
+            <a id="pos-customers" href="#clientes" class="secondary pos-panel-action pos-icon-action" aria-keyshortcuts="${keys.customers}">
+              <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></svg>
+              Clientes ${keycap(keys.customers)}
+            </a>
             <button id="pos-shortcuts-open" class="secondary pos-panel-action" type="button" aria-haspopup="dialog" aria-controls="pos-shortcuts" aria-keyshortcuts="${keys.help} Shift+F1">Atalhos ${keycap(keys.help)}</button>
           </div>
         </div>

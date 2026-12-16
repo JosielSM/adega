@@ -8,7 +8,10 @@ test('Clientes routes to editable notes, shows active totals, and keeps receivab
   const removedOnlyId = '14b75c9e-312c-4a29-9a83-118e3ca32823';
   const state = {
     products: [], movements: [],
-    customers: [{id:'registered',name:'Ana <Silva>',phone:'(11) 1111-1111'}],
+    customers: [
+      {id:'registered',name:'Ana <Silva>',phone:'(11) 1111-1111'},
+      {id:'second',name:'Álvaro Costa',phone:'+55 (92) 99212-3456'}
+    ],
     suspended: [
       {id:noteId,created_at:'2026-11-30T10:00:00Z',payload:{
         party:'João <Pereira>',items:[{quantity:3,price:4.5}],removedItems:[{quantity:2,price:100}]
@@ -42,11 +45,28 @@ test('Clientes routes to editable notes, shows active totals, and keeps receivab
 
   assert.match(node('#content').innerHTML, /<h1>Clientes<\/h1>/);
   assert.match(node('#content').innerHTML, /class="card customer-directory"[\s\S]*class="card customer-notes"/);
-  assert.match(node('#content').innerHTML, /Ana &lt;Silva&gt;/);
+  assert.match(node('#content').innerHTML, /Buscar por nome ou telefone/);
+  const directoryResults = node('#customer-directory-results');
+  const directorySearch = node('#customer-directory-search');
+  assert.match(directoryResults.innerHTML, /Ana &lt;Silva&gt;/);
+  assert.match(directoryResults.innerHTML, /Álvaro Costa/);
   const results = node('#customer-note-results');
   assert.match(results.innerHTML, /João &lt;Pereira&gt;.*13,50/);
   assert.match(results.innerHTML, /Ana &lt;Silva&gt;.*0,00/);
   assert.doesNotMatch(results.innerHTML, /213,50|malformed/);
+  directoryResults.scrollTop=110;
+  results.scrollTop=55;
+  directorySearch.value='alvaro'; directorySearch.oninput();
+  assert.match(directoryResults.innerHTML, /Álvaro Costa/);
+  assert.doesNotMatch(directoryResults.innerHTML, /Ana &lt;Silva&gt;/);
+  assert.equal(directoryResults.scrollTop,0);
+  assert.equal(results.scrollTop,55);
+  directorySearch.value=' (92) 99212-34 '; directorySearch.oninput();
+  assert.match(directoryResults.innerHTML, /Álvaro Costa/);
+  assert.doesNotMatch(directoryResults.innerHTML, /Ana &lt;Silva&gt;/);
+  directorySearch.value='sem cadastro'; directorySearch.oninput();
+  assert.match(directoryResults.innerHTML, /Nenhum cliente encontrado/);
+  directorySearch.value='Ana'; directorySearch.oninput();
   const search = node('#customer-note-search');
   search.value='joao'; search.oninput();
   assert.match(results.innerHTML, /João &lt;Pereira&gt;/);
@@ -67,6 +87,7 @@ test('Clientes routes to editable notes, shows active totals, and keeps receivab
   form.elements={name:{value:'  Ana Silva  '},phone:{value:' 11912345678 '}};
   form.onsubmit({preventDefault(){}});
   await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(directorySearch.value,'Ana');
   assert.equal(JSON.stringify(context.customerCommands[0]),JSON.stringify({
     action:'customer_save',payload:{name:'Ana Silva',phone:'11912345678',id:'registered'}
   }));
