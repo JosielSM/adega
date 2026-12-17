@@ -156,8 +156,11 @@ function cashWithdrawalModal(){
 function cashReportPanel(){
   const today=cashDay();
   const {period,day,month}=cashReportSelection ?? {period:'day',day:today,month:today.slice(0,7)};
-  return `<section class="card cash-report" id="cash-report" aria-labelledby="cash-report-title">
-    <div class="card-head"><h2 id="cash-report-title">Relatório do caixa</h2></div>
+  return `<section class="card cash-report report-card" data-tone="blue" id="cash-report" aria-labelledby="cash-report-title">
+    <div class="card-head report-card-heading"><div>
+      <h2 id="cash-report-title">Relatório do caixa por período</h2>
+      <p>Escolha um dia ou mês para consultar vendas, movimentações e fechamentos.</p>
+    </div></div>
     <form class="cash-report-filters" id="cash-report-filters">
       <label>Período<select name="period"><option value="day"${period==='day'?' selected':''}>Dia</option><option value="month"${period==='month'?' selected':''}>Mês</option></select></label>
       <label id="cash-report-day"${period==='day'?'':' hidden'}>Data<input type="date" name="day" value="${esc(day)}"></label>
@@ -265,24 +268,49 @@ function cashReportDocument(report,range,company,issuedAt=new Date()){
     notes:[cashReportNote,cashReceiptsNote,cashExpensesNote]
   };
 }
+const cashMetricDescriptions={
+  'Total vendido':'Inclui as vendas a receber registradas no período.',
+  'Lucro bruto':'Valor vendido menos o custo dos produtos vendidos.',
+  'Total recebido':'Pagamentos registrados nas formas listadas abaixo.',
+  'Despesas em dinheiro':'Saídas classificadas como despesa da loja.',
+  'Resultado após despesas registradas':'Lucro bruto menos as despesas em dinheiro do período.',
+  'Vendas registradas':'Cada venda conta uma vez, mesmo com vários produtos.'
+};
+function renderCashReportMetrics(metrics){
+  return `<dl class="report-metrics">${metrics.map(({label,value,description,format,tone='neutral'})=>`
+    <div class="report-metric" data-trend="${tone}">
+      <dt>${esc(label)}</dt>
+      <dd>${format==='number'?Number(value).toLocaleString('pt-BR'):money(value)}</dd>
+      ${description?`<dd class="report-metric-description">${esc(description)}</dd>`:''}
+    </div>`).join('')}</dl>`;
+}
+function cashReportCard(id,tone,title,description,body){
+  return `<section class="report-card" data-tone="${tone}" aria-labelledby="${id}">
+    <div class="report-card-heading"><h3 id="${id}">${title}</h3><p>${description}</p></div>
+    <div class="report-card-body">${body}</div>
+  </section>`;
+}
 function renderCashReport(report,range){
   const totals=cashReportAmounts(report);
-  const moneyMetrics=cashReportMetrics(report,totals).filter(metric=>metric.format==='money');
+  const metrics=cashReportMetrics(report,totals).map(metric=>({...metric,description:cashMetricDescriptions[metric.label]}));
+  const amounts=rows=>renderCashReportMetrics(rows.map(([label,value])=>({label,value})));
   const shifts=cashReportShiftRows(report).map(row=>`<tr>${row.map((value,index)=>`<td>${index<2?esc(value):value===null?'—':money(value)}</td>`).join('')}</tr>`).join('');
-  return `<h3>${esc(range.label)}</h3>
-    <p>${report.sales.count} ${report.sales.count===1?'venda registrada':'vendas registradas'}</p>
-    ${cashFacts(moneyMetrics.map(metric=>[metric.label,metric.value]))}
+  const shiftTable=shifts?`<div class="table-wrap"><table><thead><tr>
+    ${cashShiftColumns.map(label=>`<th scope="col">${label}</th>`).join('')}
+    </tr></thead><tbody>${shifts}</tbody></table></div>`:'<p>Nenhum turno neste período.</p>';
+  return `<div class="cash-report-period"><span>Período consultado</span><strong>${esc(range.label)}</strong></div>
+    ${cashReportCard('cash-report-summary-title','blue','Resumo do período',
+      'Confira vendas, recebimentos e resultado após as despesas registradas.',renderCashReportMetrics(metrics))}
     <div class="cash-report-details">
-      <div><h3>Recebimentos por forma de pagamento</h3>${cashFacts(totals.receipts)}</div>
-      <div><h3>Entradas e saídas da gaveta</h3>${cashFacts(totals.entries)}</div>
+      ${cashReportCard('cash-report-receipts-title','green','Recebimentos por forma de pagamento',
+        'Pagamentos feitos no período, inclusive de vendas anteriores.',amounts(totals.receipts))}
+      ${cashReportCard('cash-report-drawer-title','amber','Entradas e saídas da gaveta',
+        'Suprimentos, retiradas e devoluções registradas em dinheiro.',amounts(totals.entries))}
     </div>
-    <h3>Detalhamento das saídas em dinheiro</h3>
-    ${cashWithdrawalTable(report.withdrawals || [])}
-    <h3>Turnos do caixa</h3>
-    ${shifts?`<div class="table-wrap"><table><thead><tr>
-      ${cashShiftColumns.map(label=>`<th scope="col">${label}</th>`).join('')}
-      </tr></thead><tbody>${shifts}</tbody></table></div>`:'<p>Nenhum turno neste período.</p>'}
-    <p class="notice">${cashReportNote} ${cashReceiptsNote} ${cashExpensesNote}</p>`;
+    ${cashReportCard('cash-report-withdrawals-title','amber','Detalhamento das saídas em dinheiro',
+      'Veja a data, a categoria, o motivo e o valor de cada retirada.',cashWithdrawalTable(report.withdrawals || []))}
+    ${cashReportCard('cash-report-shifts-title','slate','Turnos do caixa',
+      'Confira os horários, o fundo de troco e a diferença entre o valor esperado e o contado.',shiftTable)}`;
 }
 function cashReportCsv(report,range){
   const totals=cashReportAmounts(report);

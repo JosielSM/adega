@@ -13,7 +13,7 @@ let renderedPage=null;
 let checkoutDraft;
 let sessionGeneration=0;
 const checkoutStorageKey = 'adega.checkout.v1';
-const customersShortcut = 'F8';
+const salesNavigationShortcut = 'F8';
 const emptyCheckoutDraft = ()=>({items:[],removedItems:[],party:'',customerId:'',payment:'Pix',tender:'',orderDiscount:0,payments:[],splitTender:null,suspendedId:'',suspendedVersion:null,pending:null});
 const hasCheckoutDraft = draft=>Boolean(draft && (draft.items.length || draft.removedItems?.length || draft.suspendedId || draft.pending));
 const noteLine = item=>({id:item.id,mode:item.mode,quantity:item.quantity,price:item.price,name:item.name,packLabel:item.label,...(item.mode==='pack'?{packSize:item.packSize}:{}),...(item.discount?{discount:item.discount}:{})});
@@ -172,7 +172,18 @@ function toast(message){
   clearTimeout(window.toastTimer);
   window.toastTimer=setTimeout(()=>el.style.display='none',3500);
 }
-function heading(title,subtitle,action=''){return `<div class="page-heading"><div><h1>${title}</h1><p class="subtitle">${subtitle}</p></div>${action}</div>`}
+function heading(title,subtitle,action=''){
+  return `<div class="page-heading">
+    <div><h1>${title}</h1><p class="subtitle">${subtitle}</p></div>
+    <div class="actions">
+      <a id="back-to-sales" href="#vendas" class="secondary pos-panel-action pos-icon-action" aria-keyshortcuts="${salesNavigationShortcut}">
+        <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M5 12h14"/></svg>
+        Voltar para Vendas <kbd class="pos-keycap" aria-hidden="true">${salesNavigationShortcut}</kbd>
+      </a>
+      ${action}
+    </div>
+  </div>`;
+}
 function empty(message='Seus registros aparecerão aqui.'){return `<div class="empty"><strong>Tudo pronto para começar</strong>${message}</div>`}
 function stockBreakdown(p){const size=p.pack_size||1;return size>1?Math.floor(p.stock/size)+' '+esc(p.pack_name||'Caixa')+'(s) + '+p.stock%size+' un. avulsas':p.stock+' un.';}
 function movementTotal(m){return m.lineTotal??m.quantity*m.price;}
@@ -201,7 +212,6 @@ content.addEventListener?.('click',event=>{const receipt=event.target.closest('[
 function compactList(items,limit,label){return items.slice(0,limit).join('')+(items.length>limit?`<details class="more-records"><summary>Ver mais ${items.length-limit} ${label}</summary>${items.slice(limit).join('')}</details>`:'')}
 function mobileProducts(list){return `<div class="mobile-records" aria-label="Lista de produtos">${compactList(list.map(p=>`<details class="record" data-record="${esc(p.id)}"><summary><span class="record-main"><strong>${esc(p.name)}</strong><span>${money(p.price)} · ${stockBreakdown(p)}</span></span>${p.active?stock(p):'<span class="pill out">Inativo</span>'}<span class="record-chevron" aria-hidden="true">⌄</span></summary><div class="record-body"><dl><div><dt>Categoria</dt><dd>${esc(p.category)}</dd></div><div><dt>Marca</dt><dd>${esc(p.brand||'Sem marca')}</dd></div><div><dt>Código</dt><dd>${esc(p.code||'Sem código')}</dd></div><div><dt>Custo</dt><dd>${money(p.cost)}</dd></div><div><dt>Venda por unidade</dt><dd>${money(p.price)}</dd></div>${p.pack_size>1?`<div><dt>${esc(p.pack_name)} (${p.pack_size} un.)</dt><dd>${p.pack_price?money(p.pack_price):'Preço não definido'}</dd></div>`:''}<div><dt>Estoque mínimo</dt><dd>${p.min} un.</dd></div></dl><div class="actions"><button class="secondary" data-edit="${p.id}">Editar produto</button><button class="secondary" data-toggle="${p.id}">${p.active?'Inativar':'Ativar'}</button><button class="danger" data-delete="${p.id}">Excluir produto</button></div><p class="record-hint">${p.active?'Inativar mantém o histórico e impede novas movimentações.':'Ative o produto para registrar compras e vendas.'}</p></div></details>`),8,'produtos')}</div>`}
 function mobileMovements(list){return `<div class="mobile-records" aria-label="Lista de movimentações">${compactList(list.map(m=>`<details class="record"><summary><span class="record-main"><strong>${esc(m.name)}</strong><span>${{sale:m.cancelledAt?'Venda cancelada':m.payment==='A receber'?'Venda em aberto':'Venda',purchase:'Compra',opening:'Estoque inicial'}[m.type]} · ${movementQuantity(m)}</span></span><strong class="record-total">${money(movementTotal(m))}</strong><span class="record-chevron" aria-hidden="true">⌄</span></summary><div class="record-body"><dl><div><dt>Data e hora</dt><dd>${date(m.date)}</dd></div>${m.itemCount>1?'':`<div><dt>Valor unitário</dt><dd>${money(m.price)}</dd></div>`}<div><dt>Quantidade</dt><dd>${movementQuantity(m)}</dd></div><div><dt>${m.type==='sale'?'Cliente':'Fornecedor'}</dt><dd>${esc(m.party||'Não informado')}</dd></div>${m.payment?`<div><dt>Pagamento</dt><dd>${esc(m.type==='sale'?salePaymentMethod(m):m.payment)}</dd></div>`:''}</dl><div class="actions">${saleAction(m)}</div><p class="record-hint">${m.cancelledAt?'Quantidade devolvida ao estoque.':'Movimentação registrada. Cancelamentos preservam o histórico.'}</p></div></details>`),3,'movimentações')}</div>`}
-function stats(){const sales=db.movements.filter(m=>m.type==='sale'&&!m.cancelledAt);const revenue=sales.reduce((a,m)=>a+movementTotal(m),0);const profit=sales.reduce((a,m)=>a+movementTotal(m)-m.quantity*m.cost,0);return `<div class="stats"><div class="stat"><span class="stat-label">Valor vendido</span><strong>${money(revenue)}</strong><small>${new Set(sales.map(sale=>sale.saleId || sale.id)).size} vendas · inclui vendas a receber</small></div><div class="stat"><span class="stat-label">Lucro bruto</span><strong>${money(profit)}</strong><small>Receita menos custo das bebidas</small></div><div class="stat"><span class="stat-label">Unidades em estoque</span><strong>${db.products.reduce((a,p)=>a+p.stock,0)}</strong><small>${db.products.filter(p=>p.active).length} produtos ativos</small></div><div class="stat"><span class="stat-label">Valor do estoque</span><strong>${money(db.products.reduce((a,p)=>a+p.stock*p.cost,0))}</strong><small>Calculado pelo custo de aquisição</small></div></div>`}
 function groupedMovements(list){
   const sales = new Map();
   const rows = [];
@@ -408,13 +418,7 @@ function customers(){
     return {id:note.id,name:name || nameById.get(customerId) || unidentifiedSaleCustomer,lines:items.length,total,updated:note.updated_at || note.created_at};
   }).sort((a,b)=>new Date(b.updated)-new Date(a.updated));
   content.innerHTML = `<div class="customers-page">
-    ${heading('Clientes','Consulte e edite as notas em aberto de cada cliente.',`<div class="actions">
-      <a id="customer-back-to-sales" href="#vendas" class="secondary pos-panel-action pos-icon-action" aria-keyshortcuts="${customersShortcut}">
-        <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M5 12h14"/></svg>
-        Voltar para Vendas <kbd class="pos-keycap" aria-hidden="true">${customersShortcut}</kbd>
-      </a>
-      <button id="customer-receivables" class="secondary" type="button">Recebimentos</button>
-    </div>`)}
+    ${heading('Clientes','Consulte e edite as notas em aberto de cada cliente.','<button id="customer-receivables" class="secondary" type="button">Recebimentos</button>')}
     <div class="customers-workspace">
       <div id="customer-directory" class="card customer-directory" aria-labelledby="customer-directory-title">
         <div class="card-head">
@@ -648,7 +652,7 @@ function pointOfSale(){
   const showRecoveryNotice = Boolean(recovered && !draft.pending);
   const keys = {
     help:'F1', search:'F2', browse:'Shift+F2', quantity:'F4', discount:'Shift+F4',
-    customers:customersShortcut, save:'Shift+F8', finish:'F9', shift:'Shift+F9'
+    customers:salesNavigationShortcut, save:'Shift+F8', finish:'F9', shift:'Shift+F9'
   };
   const keycap = (key,decorative=true)=>`<kbd class="pos-keycap"${decorative?' aria-hidden="true"':''}>${key.replace('+',' + ')}</kbd>`;
   const shortcutHelp = [
@@ -657,7 +661,7 @@ function pointOfSale(){
     [keys.browse,'Abrir a busca de produtos'],
     [keys.quantity,'Editar quantidade do último item'],
     [keys.discount,'Abrir descontos da venda'],
-    [keys.customers,'Alternar entre Vendas e Clientes'],
+    [keys.customers,'Abrir Clientes ou voltar para Vendas'],
     [keys.save,'Deixar a nota em aberto'],
     [keys.finish,'Finalizar a venda'],
     [keys.shift,'Abrir ou fechar o caixa'],
@@ -714,17 +718,17 @@ function pointOfSale(){
           <div id="pos-results" class="table-wrap" tabindex="0" aria-label="Resultados da busca de produtos"></div>
         </div>
       </div>
+      <div class="pos-total"><span>Total a pagar</span><strong id="pos-total" aria-live="polite">${money(0)}</strong></div>
       <div class="pos-payment-fields">
         <label>Cliente cadastrado<select name="customerId" aria-label="Lista de clientes" data-picker-placeholder="Lista de clientes">${displayedCustomers}</select></label>
         ${field('Nome do cliente','party',draft.party,'text','maxlength="150" autocomplete="off" placeholder="Digite o nome"')}
         <label>Pagamento<select name="payment"><option>Pix</option><option>Dinheiro</option><option>Cartão de débito</option><option>Cartão de crédito</option><option value="Dividido">Pagamento dividido</option><option>A receber</option></select></label>
       </div>
-      <div class="pos-totals" role="group" aria-label="Totais do pagamento">
+      <div class="pos-totals" role="group" aria-label="Detalhes do pagamento">
         <dl id="pos-discount-summary" class="pos-money-details" hidden>
           <div><dt>Subtotal</dt><dd id="pos-subtotal"></dd></div>
           <div><dt>Descontos</dt><dd id="pos-discount-total"></dd></div>
         </dl>
-        <div class="pos-total"><span>Total a pagar</span><strong id="pos-total" aria-live="polite">${money(0)}</strong></div>
         <div id="pos-tender" hidden>
           ${field('Valor recebido (R$)','tender',draft.tender,'number','min="0" step="0.01" inputmode="decimal"')}
           <div id="pos-change-card" role="status" aria-atomic="true">
@@ -1685,6 +1689,24 @@ function movementCsv(list){
 }
 function movementHistory(){content.innerHTML=heading('Movimentações','O histórico de entradas e saídas da sua distribuidora.','<button class="secondary" id="export-csv">Exportar CSV ↓</button>')+`<div class="card"><div class="card-head"><h2>Histórico completo</h2><span class="badge">${db.movements.length} registros</span></div><div class="toolbar"><select id="type-filter" aria-label="Tipo de movimentação"><option value="">Todos os tipos</option><option value="sale">Vendas</option><option value="purchase">Compras</option><option value="opening">Estoque inicial</option></select><input type="date" id="from-date" aria-label="Data inicial"><input type="date" id="to-date" aria-label="Data final"></div><div id="history-table"></div></div>`;const filter=()=>{const type=document.querySelector('#type-filter').value;const from=document.querySelector('#from-date').value;const to=document.querySelector('#to-date').value;return [...db.movements].reverse().filter(m=>{const day=new Date(m.date);const local=[day.getFullYear(),String(day.getMonth()+1).padStart(2,'0'),String(day.getDate()).padStart(2,'0')].join('-');return(!type||m.type===type)&&(!from||local>=from)&&(!to||local<=to)})};document.querySelectorAll('.toolbar input,.toolbar select').forEach(el=>el.onchange=()=>document.querySelector('#history-table').innerHTML=movementTable(filter()));document.querySelector('#history-table').innerHTML=movementTable(filter());document.querySelector('#export-csv').onclick=()=>download('Distribuidora-movimentacoes.csv',movementCsv(filter()),'text/csv;charset=utf-8') }
 function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function reportOverview(sales){
+  const sold = sales.reduce((sum,sale)=>sum+movementTotal(sale),0);
+  const profit = sales.reduce((sum,sale)=>sum+movementTotal(sale)-sale.quantity*sale.cost,0);
+  const units = db.products.reduce((sum,product)=>sum+product.stock,0);
+  const stockCost = db.products.reduce((sum,product)=>sum+product.stock*product.cost,0);
+  const metrics = [
+    {title:'Valor vendido',value:money(sold),detail:'Total das vendas registradas, incluindo vendas a receber.',tone:'blue'},
+    {title:'Lucro bruto',value:money(profit),detail:'Valor vendido menos o custo dos produtos vendidos.',tone:'green',trend:profit<0?'negative':null},
+    {title:'Unidades em estoque',value:units.toLocaleString('pt-BR'),detail:'Saldo atual de unidades dos produtos cadastrados.',tone:'slate'},
+    {title:'Valor do estoque',value:money(stockCost),detail:'Custo de aquisição das unidades em estoque.',tone:'amber'},
+  ];
+  return `<dl class="report-metrics report-overview-metrics">${metrics.map(metric=>`
+    <div class="report-metric" data-tone="${metric.tone}"${metric.trend?` data-trend="${metric.trend}"`:''}>
+      <dt>${metric.title}</dt>
+      <dd>${metric.value}</dd>
+      <dd class="report-metric-description">${metric.detail}</dd>
+    </div>`).join('')}</dl>`;
+}
 function weeklySalesChart(sales,now=new Date()){
   // Use UTC to step between calendar dates in the store's reporting time zone.
   const cursor = new Date(cashDay(now)+'T00:00:00Z');
@@ -1701,11 +1723,11 @@ function weeklySalesChart(sales,now=new Date()){
     day.cost += sale.quantity*(sale.cost ?? 0);
   }
   const peak = Math.max(1,...Array.from(days.values(),day=>day.sold));
-  return `<div class="card" role="region" aria-labelledby="weekly-sales-title">
-    <div class="card-head"><div>
-      <h2 id="weekly-sales-title">Vendas nos últimos 7 dias</h2>
-      <p>Valor vendido e lucro bruto por dia</p>
-    </div></div>
+  return `<div class="card report-card" data-tone="blue" role="region" aria-labelledby="weekly-sales-title">
+    <div class="report-card-heading">
+      <h3 id="weekly-sales-title">Vendas nos últimos 7 dias</h3>
+      <p>Compare o valor vendido e o lucro bruto de cada dia.</p>
+    </div>
     <ol class="weekly-sales-days" role="list">
       ${Array.from(days,([key,{sold,cost}])=>{
         const grossProfit = sold/100-cost;
@@ -1731,19 +1753,28 @@ function reports(){
     name:db.products.find(p=>p.id===id)?.name || sales.find(m=>m.productId===id).name,
     total:sales.filter(m=>m.productId===id).reduce((sum,m)=>sum+m.quantity,0)
   })).filter(product=>product.total).sort((a,b)=>b.total-a.total).slice(0,5);
-  content.innerHTML = heading('Relatórios','Acompanhe o caixa e as vendas da distribuidora.')
-    + cashReportPanel()
-    + '<h2 class="report-overview-title">Resumo geral</h2>'
-    + stats()
-    + weeklySalesChart(sales)
-    + `<div class="card">
-      <div class="card-head"><h2>Bebidas mais vendidas</h2></div>
-      ${ranking.length?ranking.map(product=>`<div class="bar-row">
-        <div class="bar-label"><span>${esc(product.name)}</span><b>${product.total} un.</b></div>
-        <div class="bar"><span style="width:${product.total/ranking[0].total*100}%"></span></div>
-      </div>`).join(''):empty('Registre vendas para visualizar os destaques.')}
+  content.innerHTML = `<div class="reports-page">
+    ${heading('Relatórios','Acompanhe o caixa e as vendas da distribuidora.')}
+    ${cashReportPanel()}
+    <div class="report-section-heading">
+      <h2 id="report-overview-title">Resumo geral</h2>
+      <p>Vendas de todo o histórico e posição atual do estoque.</p>
     </div>
-    <div class="notice">O resumo geral usa todo o histórico. O lucro bruto considera o custo dos produtos.</div>`;
+    ${reportOverview(sales)}
+    ${weeklySalesChart(sales)}
+    <div class="card report-card report-ranking" data-tone="green" role="region" aria-labelledby="report-ranking-title">
+      <div class="report-card-heading">
+        <h3 id="report-ranking-title">Bebidas mais vendidas</h3>
+        <p>Produtos com mais unidades vendidas no histórico.</p>
+      </div>
+      ${ranking.length?`<ul class="report-ranking-list" role="list">
+        ${ranking.map(product=>`<li class="bar-row">
+          <div class="bar-label"><span>${esc(product.name)}</span><b>${product.total.toLocaleString('pt-BR')} un.</b></div>
+          <div class="bar" aria-hidden="true"><span style="width:${product.total/ranking[0].total*100}%"></span></div>
+        </li>`).join('')}
+      </ul>`:empty('Registre vendas para visualizar os destaques.')}
+    </div>
+  </div>`;
   connectCashReport();
 }
 function animatePage(){if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;for(const element of [content]){if(element.hidden||!element.animate)continue;element.getAnimations().forEach(animation=>animation.cancel());element.animate([{opacity:.35,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:280,easing:'cubic-bezier(.2,.7,.2,1)'});}}
@@ -1789,8 +1820,8 @@ window.addEventListener('beforeunload',event=>{
 window.addEventListener('keydown',event=>{
   if(event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
   const checkout = document.querySelector('#pos-checkout');
-  const back = event.key===customersShortcut && !event.shiftKey
-    ? document.querySelector('#customer-back-to-sales') : null;
+  const back = event.key===salesNavigationShortcut && !event.shiftKey
+    ? document.querySelector('#back-to-sales') : null;
   if(!checkout && !back) return;
   if(document.body.classList.contains('menu-open') || document.querySelector('dialog[open]')?.open) return;
   if(back){

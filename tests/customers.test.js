@@ -45,8 +45,8 @@ test('Clientes routes to editable notes, shows active totals, and keeps receivab
   vm.runInContext('resumeOpenNote = id => {globalThis.noteToEdit = id;};',context);
 
   assert.match(node('#content').innerHTML, /<h1>Clientes<\/h1>/);
-  assert.match(node('#content').innerHTML, /id="customer-back-to-sales" href="#vendas"[^>]*aria-keyshortcuts="F8"/);
-  const openSales = node('#customer-back-to-sales');
+  assert.match(node('#content').innerHTML, /id="back-to-sales" href="#vendas"[^>]*aria-keyshortcuts="F8"/);
+  const openSales = node('#back-to-sales');
   openSales.click = ()=>{context.location.hash='#vendas';};
   const f8 = (options={})=>listeners.get('keydown')({key:'F8',preventDefault(){},...options});
   f8({repeat:true});
