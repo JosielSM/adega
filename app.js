@@ -221,9 +221,64 @@ function groupedMovements(list){
   return rows;
 }
 function movementTable(list){list=groupedMovements(list);if(!list.length)return empty('Registre uma compra ou venda para acompanhar suas movimentações.');return mobileMovements(list)+`<div class="table-wrap desktop-records"><table><thead><tr><th>PRODUTO / DATA</th><th>TIPO</th><th>QUANTIDADE</th><th>TOTAL</th><th>PAGAMENTO</th><th>AÇÕES / STATUS</th></tr></thead><tbody>${list.map(m=>`<tr><td class="product-name">${esc(m.name)}<small>${date(m.date)}${m.party?' · '+esc(m.party):''}</small></td><td><span class="pill ${m.type==='sale'?'':'low'}">${{sale:m.cancelledAt?'Venda cancelada':m.payment==='A receber'?'Venda em aberto':'Venda',purchase:'Compra',opening:'Estoque inicial'}[m.type]}</span></td><td>${movementQuantity(m)}</td><td>${money(movementTotal(m))}</td><td>${esc(m.type==='sale'?salePaymentMethod(m) || '—':'—')}</td><td>${saleAction(m)}</td></tr>`).join('')}</tbody></table></div>`}
-function products(){content.innerHTML=heading('Produtos e estoque','Todas as suas bebidas, organizadas em um só lugar.','<button id="new-product" type="button">＋ Cadastrar produto</button>')+`<div class="card"><div class="card-head"><h2>Catálogo de bebidas</h2><span class="badge">${db.products.length} produtos</span></div><div class="toolbar"><input id="search" aria-label="Buscar produto" placeholder="Buscar por nome, código ou marca…"><select id="category-filter" aria-label="Categoria"><option value="">Todas as categorias</option>${categories.map(c=>`<option>${c}</option>`).join('')}</select></div><div id="product-table"></div></div>`;document.querySelector('#new-product').onclick=()=>productModal();document.querySelector('#search').oninput=productRows;document.querySelector('#category-filter').onchange=productRows;productRows()}
+function products(){
+  let query = content.querySelector('.products-page #search')?.value ?? '';
+  let category = content.querySelector('.products-page #category-filter')?.value ?? '';
+  const previousList = content.querySelector('#product-table');
+  const scrollTop = previousList?.scrollTop ?? 0;
+  const scrollLeft = previousList?.scrollLeft ?? 0;
+  content.innerHTML = `<div class="products-page">
+    ${heading('Produtos e estoque','Todas as suas bebidas, organizadas em um só lugar.','<button id="new-product" type="button">＋ Cadastrar produto</button>')}
+    <div class="card product-catalog">
+      <div class="card-head"><h2 id="product-catalog-title">Catálogo de bebidas</h2><span class="badge">${db.products.length} produtos</span></div>
+      <div class="toolbar">
+        <input id="search" aria-label="Buscar produto" placeholder="Buscar por nome, código ou marca…">
+        <select id="category-filter" aria-label="Categoria"><option value="">Todas as categorias</option>${categories.map(c=>`<option>${c}</option>`).join('')}</select>
+      </div>
+      <div id="product-table" role="region" tabindex="0" aria-labelledby="product-catalog-title"></div>
+    </div>
+  </div>`;
+  const search = content.querySelector('#search');
+  const filter = content.querySelector('#category-filter');
+  const results = content.querySelector('#product-table');
+  search.value = query;
+  filter.value = category;
+  content.querySelector('#new-product').onclick = ()=>productModal();
+  search.oninput = filter.onchange = ()=>{
+    if(query===search.value && category===filter.value) return;
+    query = search.value;
+    category = filter.value;
+    productRows();
+    results.scrollTop = 0;
+  };
+  productRows();
+  results.scrollTop = scrollTop;
+  results.scrollLeft = scrollLeft;
+}
 const categories=['Cervejas','Vinhos','Destilados','Espumantes','Refrigerantes','Águas','Energéticos','Sucos','Outros'];
-function productRows(){const q=document.querySelector('#search').value.toLowerCase();const category=document.querySelector('#category-filter').value;const list=db.products.filter(p=>(p.name+' '+p.code+' '+p.brand).toLowerCase().includes(q)&&(!category||p.category===category));document.querySelector('#product-table').innerHTML=list.length?mobileProducts(list)+`<div class="table-wrap desktop-records"><table><thead><tr><th>PRODUTO</th><th>MARCA</th><th>CÓDIGO DE BARRAS</th><th>CATEGORIA</th><th>CUSTO / UN.</th><th>VENDA / UN.</th><th>ESTOQUE</th><th>STATUS</th><th>AÇÕES</th></tr></thead><tbody>${list.map(p=>`<tr><td class="product-name">${esc(p.name)}</td><td>${esc(p.brand||'—')}</td><td>${esc(p.code||'—')}</td><td>${esc(p.category)}</td><td>${money(p.cost)}</td><td>${money(p.price)}${p.pack_size>1?`<br><small>${esc(p.pack_name)} (${p.pack_size} un.): ${p.pack_price?money(p.pack_price):'sem preço'}</small>`:''}</td><td>${stockBreakdown(p)}<br><small>Mínimo: ${p.min}</small></td><td>${p.active?stock(p):'<span class="pill out">Inativo</span>'}</td><td><div class="actions"><button class="secondary small" data-edit="${p.id}">Editar</button><button class="secondary small" data-toggle="${p.id}">${p.active?'Inativar':'Ativar'}</button><button class="danger small" data-delete="${p.id}">Excluir produto</button></div></td></tr>`).join('')}</tbody></table></div>`:empty('Cadastre uma bebida ou ajuste os filtros para começar.');document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>deleteProductModal(b.dataset.delete));document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>productModal(b.dataset.edit));document.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=async()=>{const p=db.products.find(p=>p.id===b.dataset.toggle);if(await saveCommand('set_active',{id:p.id,active:!p.active},b))productRows()})}
+function productRows(){
+  const results = content.querySelector('#product-table');
+  if(!results) return;
+  const query = content.querySelector('#search').value.toLowerCase();
+  const category = content.querySelector('#category-filter').value;
+  const list = db.products.filter(p=>(p.name+' '+p.code+' '+p.brand).toLowerCase().includes(query) && (!category || p.category===category));
+  results.innerHTML = list.length?mobileProducts(list)+`<table class="desktop-records" aria-labelledby="product-catalog-title">
+    <thead><tr><th>PRODUTO</th><th>MARCA</th><th>CÓDIGO DE BARRAS</th><th>CATEGORIA</th><th>CUSTO / UN.</th><th>VENDA / UN.</th><th>ESTOQUE</th><th>STATUS</th><th>AÇÕES</th></tr></thead>
+    <tbody>${list.map(p=>`<tr>
+      <td class="product-name">${esc(p.name)}</td><td>${esc(p.brand || '—')}</td><td>${esc(p.code || '—')}</td>
+      <td>${esc(p.category)}</td><td>${money(p.cost)}</td>
+      <td>${money(p.price)}${p.pack_size>1?`<br><small>${esc(p.pack_name)} (${p.pack_size} un.): ${p.pack_price?money(p.pack_price):'sem preço'}</small>`:''}</td>
+      <td>${stockBreakdown(p)}<br><small>Mínimo: ${p.min}</small></td><td>${p.active?stock(p):'<span class="pill out">Inativo</span>'}</td>
+      <td><div class="actions"><button class="secondary small" data-edit="${p.id}">Editar</button><button class="secondary small" data-toggle="${p.id}">${p.active?'Inativar':'Ativar'}</button><button class="danger small" data-delete="${p.id}">Excluir produto</button></div></td>
+    </tr>`).join('')}</tbody>
+  </table>`:empty('Cadastre uma bebida ou ajuste os filtros para começar.');
+  results.querySelectorAll('[data-delete]').forEach(button=>button.onclick=()=>deleteProductModal(button.dataset.delete));
+  results.querySelectorAll('[data-edit]').forEach(button=>button.onclick=()=>productModal(button.dataset.edit));
+  results.querySelectorAll('[data-toggle]').forEach(button=>button.onclick=async()=>{
+    const p=db.products.find(p=>p.id===button.dataset.toggle);
+    if(p && await saveCommand('set_active',{id:p.id,active:!p.active},button)) productRows();
+  });
+}
 function deleteProductModal(id){
  const product=db.products.find(p=>p.id===id);if(!product)return;
  const modal=document.querySelector('#modal');
@@ -1392,26 +1447,38 @@ function stockAttentionRows(){
   const low=db.products.filter(product=>product.active && product.stock<=product.min)
     .sort((a,b)=>a.stock-b.stock || a.name.localeCompare(b.name,'pt-BR'));
   if(!low.length) return '<p class="stock-attention-empty">Nenhum produto com estoque baixo.</p>';
-  return `<div class="table-wrap stock-attention-table"><table aria-labelledby="stock-attention-title"><thead><tr>
-    <th scope="col">Produto</th><th scope="col">Estoque atual</th><th scope="col">Estoque mínimo</th>
-    <th scope="col">Situação</th><th scope="col">Ação</th>
-  </tr></thead><tbody>${low.map(product=>`<tr><th scope="row">${esc(product.name)}</th>
-    <td>${stockBreakdown(product)}</td><td>${product.min} un.</td><td>${stock(product)}</td>
-    <td><button type="button" class="secondary small" data-pick-product="${esc(product.id)}" aria-label="Repor estoque de ${esc(product.name)}">Repor</button></td>
-  </tr>`).join('')}</tbody></table></div>`;
+  return `<ul class="stock-attention-list" role="list">
+    ${low.map(product=>`<li>
+      <div class="stock-attention-item-title"><strong>${esc(product.name)}</strong>${stock(product)}</div>
+      <div class="stock-attention-item-details">
+        <dl><div><dt>Atual</dt><dd>${stockBreakdown(product)}</dd></div><div><dt>Mínimo</dt><dd>${product.min} un.</dd></div></dl>
+        <button type="button" class="secondary small" data-pick-product="${esc(product.id)}" aria-label="Repor estoque de ${esc(product.name)}">Repor</button>
+      </div>
+    </li>`).join('')}
+  </ul>`;
 }
 function transaction(){
   const type = 'purchase';
   const list = db.products.filter(p=>p.active);
   const normalize = value=>String(value ?? '').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
   const queryElement = selector=>document.querySelector(selector);
-  content.innerHTML = heading('Repor estoque','Encontre o produto para registrar a entrada.')
-    + (list.length?`<section class="card transaction-picker">
-      <label>Pesquisar produto<input type="search" id="transaction-search" autocomplete="off" placeholder="Escaneie o código ou digite nome, marca ou categoria"></label>
-      <p id="transaction-search-status" role="status"></p>
-      <div id="transaction-results" class="table-wrap" tabindex="0" aria-label="Resultados da pesquisa"></div>
-    </section>
-    <dialog id="transaction-entry" aria-labelledby="transaction-title" aria-describedby="transaction-selected">
+  content.innerHTML = `<div class="restock-page">
+    ${heading('Repor estoque','Encontre o produto para registrar a entrada.')}
+    <div class="restock-workspace">
+      ${list.length?`<div class="card transaction-picker">
+        <div class="transaction-picker-search">
+          <label>Pesquisar produto<input type="search" id="transaction-search" autocomplete="off" placeholder="Escaneie o código ou digite nome, marca ou categoria"></label>
+          <p id="transaction-search-status" role="status"></p>
+        </div>
+        <div id="transaction-results" class="restock-panel-results" role="region" tabindex="0" aria-label="Resultados da pesquisa"></div>
+      </div>`:`<div class="card">${empty('Abra Produtos e estoque para cadastrar o primeiro produto.')}</div>`}
+      <div class="card restock-attention">
+        <div class="card-head"><h2 id="stock-attention-title">Atenção ao estoque</h2></div>
+        <div id="stock-attention-rows" class="restock-panel-results" role="region" tabindex="0" aria-labelledby="stock-attention-title">${stockAttentionRows()}</div>
+      </div>
+    </div>
+  </div>
+  ${list.length?`<dialog id="transaction-entry" aria-labelledby="transaction-title" aria-describedby="transaction-selected">
       <div class="restock-heading">
         <h2 id="transaction-title">Repor estoque</h2>
         <button id="close-transaction" class="icon-button" type="button" aria-label="Fechar reposição">×</button>
@@ -1454,11 +1521,7 @@ function transaction(){
           <div class="modal-actions"><button id="cancel-transaction" type="button" class="secondary">Cancelar</button><button type="submit">Registrar entrada</button></div>
         </div>
       </form>
-    </dialog>`:`<div class="card">${empty('Abra Produtos e estoque para cadastrar o primeiro produto.')}</div>`)
-    + `<div class="card" aria-labelledby="stock-attention-title">
-      <div class="card-head"><h2 id="stock-attention-title">Atenção ao estoque</h2></div>
-      <div id="stock-attention-rows">${stockAttentionRows()}</div>
-    </div>`;
+    </dialog>`:''}`;
   if(!list.length) return;
 
   const dialog = queryElement('#transaction-entry');
@@ -1470,7 +1533,7 @@ function transaction(){
   const price = queryElement('#unit-price');
   const search = queryElement('#transaction-search');
   const focusSearch = ()=>{
-    search.focus();
+    search.focus({preventScroll:true});
     search.select?.();
   };
   dialog.onclose = ()=>{if(search.isConnected) focusSearch();};
@@ -1551,7 +1614,10 @@ function transaction(){
     const button = event.target.closest('[data-pick-product]');
     if(button) selectProduct(db.products.find(p=>p.id===button.dataset.pickProduct && p.active));
   };
-  search.oninput = displayResults;
+  search.oninput = ()=>{
+    displayResults();
+    results.scrollTop = 0;
+  };
   search.onkeydown = event=>{
     if(event.key!=='Enter' || event.isComposing) return;
     event.preventDefault();

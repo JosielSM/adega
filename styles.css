@@ -272,18 +272,32 @@ html{touch-action:pan-x pan-y}
 .bar-label>span{min-width:0;overflow-wrap:anywhere}
 
 /* Sales, stock replenishment and printed receipts */
-main section.transaction-picker { min-height: 0; padding: 18px 20px; }
-.transaction-picker label { max-width: 510px; }
-#transaction-search-status { margin: 10px 0; color: var(--muted); }
-#transaction-results { max-height: 16rem; }
+.restock-page { min-inline-size: 0; }
+.restock-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (min-width: 850px) {
+  .restock-workspace { grid-template-columns: minmax(0, 2.4fr) minmax(260px, 1fr); }
+}
+.restock-workspace > .card { min-block-size: 0; margin-bottom: 0; }
+.restock-workspace > :is(.transaction-picker, .restock-attention) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.transaction-picker-search { padding: 14px 16px 10px; }
+.transaction-picker label { max-width: 510px; margin: 0; }
+#transaction-search-status { margin: 8px 0 0; color: var(--muted); }
 #transaction-results th, #transaction-results td { padding: 10px 12px; }
-#transaction-results thead { position: sticky; top: 0; z-index: 1; }
-#transaction-results tbody th { background: white; color: var(--text); font-size: 14px; font-weight: 700; }
-.stock-attention-table { max-height: 18rem; }
-.stock-attention-table :is(th,td) { padding: 10px 14px; }
-.stock-attention-table thead { position: sticky; top: 0; z-index: 1; }
-.stock-attention-table tbody th { background: #fff; color: var(--text); font-size: 14px; font-weight: 700; white-space: normal; min-width: 11rem; }
-.stock-attention-empty { margin: 0; padding: 0 24px 20px; color: var(--muted); }
+#transaction-results tbody th { background: white; color: var(--text); font-size: 14px; font-weight: 700; white-space: normal; overflow-wrap: anywhere; min-inline-size: 9rem; }
+.restock-attention .card-head { padding: 14px 16px; }
+.stock-attention-list { list-style: none; margin: 0; padding: 0; }
+.stock-attention-list > li { display: grid; gap: 8px; padding: 10px 16px; border-top: 1px solid #e4ebf0; }
+.stock-attention-item-title, .stock-attention-item-details { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.stock-attention-item-title strong { min-inline-size: 0; overflow-wrap: anywhere; }
+.stock-attention-item-title .pill { flex-shrink: 0; }
+.stock-attention-item-details dl { display: flex; flex-wrap: wrap; gap: 5px 12px; min-inline-size: 0; margin: 0; }
+.stock-attention-item-details dt { color: #536b7a; font-size: .8125rem; }
+.stock-attention-item-details dd { margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
+.stock-attention-item-details button { flex: none; min-height: 34px; }
+.stock-attention-empty { margin: 0; padding: 0 16px 16px; color: var(--muted); }
 #transaction-entry {
   width: min(760px, calc(100% - 24px));
   max-height: 92dvh;
@@ -840,6 +854,14 @@ a.pos-panel-action:hover { background: #eaf0f4; }
 
 .customers-page { width: 100%; max-width: 1180px; margin-inline: auto; }
 #customer-back-to-sales { min-height: 44px; }
+.products-page { min-inline-size: 0; }
+.product-catalog {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-inline-size: 0;
+  min-block-size: 0;
+  margin-bottom: 0;
+}
 .customers-workspace { display: grid; align-items: stretch; gap: 16px; }
 .customers-workspace > .card {
   display: grid;
@@ -851,19 +873,19 @@ a.pos-panel-action:hover { background: #eaf0f4; }
 .customers-workspace .card-head { padding: 16px; }
 .customers-workspace .toolbar { padding: 0 16px 12px; }
 .customers-page .customers-search { flex: 1; max-width: 420px; margin: 0; }
-.customer-panel-results {
+.customer-panel-results, #product-table, .restock-panel-results {
   min-block-size: 0;
   max-block-size: clamp(10rem, 45dvh, 30rem);
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
-.customer-panel-results:focus-visible { outline: 2px solid #4d809b; outline-offset: -2px; }
+:is(.customer-panel-results, #product-table, .restock-panel-results):focus-visible { outline: 2px solid #4d809b; outline-offset: -2px; }
 .customers-page .customers-empty { margin: 0; padding: 16px 24px; color: var(--muted); }
 .customers-page :is(th, td) { padding-block: 12px; }
 .customers-page .product-name { min-width: 125px; white-space: normal; overflow-wrap: anywhere; }
-#customer-note-results table { border-collapse: separate; border-spacing: 0; }
-#customer-note-results th { position: sticky; inset-block-start: 0; z-index: 1; }
+:is(#customer-note-results, #product-table, #transaction-results) table { border-collapse: separate; border-spacing: 0; }
+:is(#customer-note-results, #product-table, #transaction-results) thead th { position: sticky; inset-block-start: 0; z-index: 1; }
 .customers-page #customer-note-results td:nth-child(5) { font-variant-numeric: tabular-nums; }
 .customer-directory-list { list-style: none; margin: 0; padding: 0; }
 .customer-directory-list > li {
@@ -891,23 +913,24 @@ a.pos-panel-action:hover { background: #eaf0f4; }
 @media (min-width: 850px) and (min-height: 520px),
        (min-width: 360px) and (min-height: 660px),
        (min-height: 760px) {
-  body > main:has(> #content > .customers-page) {
+  body > main:has(> #content > :is(.customers-page, .products-page, .restock-page)) {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     block-size: calc(100dvh - var(--workspace-top, 0px) - env(safe-area-inset-bottom));
   }
-  main > #content:has(> .customers-page) {
+  main > #content:has(> :is(.customers-page, .products-page, .restock-page)) {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
     min-block-size: 0;
     padding-block: 18px;
   }
-  body > main:has(> #content > .customers-page) > footer { margin-block-end: 0; }
-  body:has(.customers-page) #install-app { bottom: max(8px, env(safe-area-inset-bottom)); }
-  .customers-page { display: flex; flex-direction: column; min-block-size: 0; }
-  .customers-page .page-heading { flex: none; margin-bottom: 16px; }
-  .customers-workspace { flex: 1; grid-auto-rows: minmax(0, 1fr); min-block-size: 0; }
-  .customer-panel-results { max-block-size: none; }
+  body > main:has(> #content > :is(.customers-page, .products-page, .restock-page)) > footer { margin-block-end: 0; }
+  body:has(:is(.customers-page, .products-page, .restock-page)) #install-app { bottom: max(8px, env(safe-area-inset-bottom)); }
+  :is(.customers-page, .products-page, .restock-page) { display: flex; flex-direction: column; min-block-size: 0; }
+  :is(.customers-page, .products-page, .restock-page) .page-heading { flex: none; margin-bottom: 16px; }
+  .customers-workspace, .restock-workspace { flex: 1; grid-auto-rows: minmax(0, 1fr); min-block-size: 0; }
+  .product-catalog { flex: 1; }
+  .customer-panel-results, #product-table, .restock-panel-results { max-block-size: none; }
 }
 @media (max-width: 630px) {
   .customers-page .page-heading { flex-direction: column; }
@@ -915,8 +938,8 @@ a.pos-panel-action:hover { background: #eaf0f4; }
   .customers-page .customers-empty { padding-inline: 15px; }
 }
 @media (max-width: 630px) and (min-height: 660px) {
-  body > main:has(> #content > .customers-page) > header { min-height: 58px; padding-block: 6px; }
-  body > main:has(> #content > .customers-page) > footer { height: 50px; }
+  body > main:has(> #content > :is(.customers-page, .products-page, .restock-page)) > header { min-height: 58px; padding-block: 6px; }
+  body > main:has(> #content > :is(.customers-page, .products-page, .restock-page)) > footer { height: 50px; }
   .customers-page .page-heading { flex-direction: row; gap: 10px; }
   .customers-page .page-heading .actions { flex: none; width: auto; }
   .customers-page .page-heading button { padding: 7px 9px; }
@@ -925,8 +948,8 @@ a.pos-panel-action:hover { background: #eaf0f4; }
   .customers-workspace .toolbar { padding-block-end: 8px; }
 }
 @media (max-width: 630px) and (min-height: 660px) and (max-height: 740px) {
-  main > #content:has(> .customers-page) { padding-block: 12px; }
-  body > main:has(> #content > .customers-page) > footer { height: 44px; }
+  main > #content:has(> :is(.customers-page, .products-page, .restock-page)) { padding-block: 12px; }
+  body > main:has(> #content > :is(.customers-page, .products-page, .restock-page)) > footer { height: 44px; }
   .customers-page .page-heading { margin-bottom: 10px; }
   .customers-workspace .card-head { padding-block: 8px; }
   .customers-workspace .toolbar { padding-block-end: 6px; }
