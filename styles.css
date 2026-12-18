@@ -985,6 +985,19 @@ body:has(.reports-page) #install-app { position: static; margin: 0 24px 16px; bo
   min-block-size: 0;
   margin-bottom: 0;
 }
+.product-catalog > .toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12.5rem, 16rem);
+  align-items: stretch;
+}
+.product-catalog > .toolbar > :is(input, select, .adega-select) {
+  min-width: 0;
+  min-height: 46px;
+  width: 100%;
+}
+@media (max-width: 600px) {
+  .product-catalog > .toolbar { grid-template-columns: minmax(0, 1fr); }
+}
 .customers-workspace { display: grid; align-items: stretch; gap: 16px; }
 .customers-workspace > .card {
   display: grid;
