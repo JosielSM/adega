@@ -8,23 +8,29 @@ test('POS opens category searches in a dialog and keeps exact scans direct', asy
   const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
   assert.doesNotMatch(html,/href="#painel"/);
   const elements = new Map();
+  const timers = new Map();
+  let timerId = 0;
   const el = selector => {
     if(!elements.has(selector)) elements.set(selector,{
-      value:'',innerHTML:'',textContent:'',dataset:{},focus(){},select(){},contains(){return false;},
+      value:'',innerHTML:'',textContent:'',dataset:{},isConnected:true,focus(){document.activeElement=this;},select(){},contains(){return false;},
       showModal(){this.open=true;},close(){this.open=false;this.onclose?.();}
     });
     return elements.get(selector);
   };
+  const document={body:{classList:{add(){},remove(){}}},querySelector:el,querySelectorAll:()=>[]};
   const products = [
-    {id:'lager',name:'Lager 350 ml',category:'Cervejas',code:'001234',stock:30,price:5,active:true},
+    {id:'lager',name:'Lager 350 ml',category:'Cervejas',code:'001234',stock:30,price:5,pack_size:12,pack_price:55,active:true},
+    {id:'snack',name:'Amendoim',category:'Outros',code:'00123',stock:12,price:4,active:true},
     {id:'ipa',name:'IPA 600 ml',category:'Cervejas',brand:'Serra',stock:9,price:18,active:true},
     {id:'wine',name:'Merlot',category:'Vinhos',code:'009876',stock:4,price:42,active:true},
     {id:'water',name:'Natural 500 ml',category:'Águas',stock:0,price:3,active:true},
     {id:'hidden',name:'Cerveja inativa',category:'Cervejas',stock:5,price:24,active:false},
   ];
   const context = vm.createContext({
-    AbortSignal, document:{body:{classList:{add(){},remove(){}}},querySelector:el,querySelectorAll:()=>[]},
+    AbortSignal, document,
     location:{hash:'#vendas'}, window:{addEventListener(){}}, navigator:{onLine:true},
+    setTimeout(callback,delay){const id=++timerId;timers.set(id,{callback,delay});return id;},
+    clearTimeout(id){timers.delete(id);},
     fetch:async()=>Response.json({products,movements:[]})
   });
   vm.runInContext(await readFile(new URL('../cash-ui.js',import.meta.url),'utf8'),context);
@@ -59,6 +65,34 @@ test('POS opens category searches in a dialog and keeps exact scans direct', asy
   enter('001234');
   assert.match(el('#pos-cart').innerHTML,/Lager 350 ml/);
   assert.equal(picker.open,false);
+  const lagerQuantity=()=>vm.runInContext("checkoutDraft.items.find(item=>item.id==='lager'&&item.mode==='unit').quantity",context);
+  const flushScan=()=>{
+    const pending=[...timers].find(([,timer])=>timer.delay===250);
+    assert.ok(pending,'a complete barcode should schedule its inclusion');
+    timers.delete(pending[0]);pending[1].callback();
+  };
+  assert.equal(lagerQuantity(),1);
+  assert.equal(timers.size,0,'Enter must cancel the automatic scan timer');
+  search.value='00123';search.oninput();
+  assert.equal(timers.size,0,'a code that prefixes another code must wait for an explicit terminator');
+  search.value='001234';search.oninput();
+  assert.equal(el('#pos-catalog-panel').hidden,true,'an exact scan should not show unit and pack choices');
+  flushScan();
+  assert.equal(lagerQuantity(),2,'a reader with no suffix adds a single unit');
+  assert.equal(search.value,'');
+  assert.equal(document.activeElement,search);
+  search.onkeydown({key:'Enter',preventDefault(){}});
+  assert.equal(lagerQuantity(),2,'a late Enter suffix must not add an extra unit');
+  search.value='001234';search.oninput();
+  let tabPrevented=false;
+  search.onkeydown({key:'Tab',preventDefault(){tabPrevented=true;}});
+  assert.equal(tabPrevented,true);
+  assert.equal(lagerQuantity(),3);
+  assert.equal(timers.size,0,'the Tab suffix must not leave a second scan pending');
+  search.value='001234';search.oninput();search.onblur();
+  assert.equal(timers.size,0,'leaving the search field cancels a pending scan');
+  assert.equal(lagerQuantity(),3);
+  assert.equal(vm.runInContext("checkoutDraft.items.some(item=>item.id==='lager'&&item.mode==='pack')",context),false);
   enter('agua');
   assert.equal(picker.open,true);
   assert.equal(el('#pos-picker-title').textContent,'Águas');
@@ -72,6 +106,12 @@ test('POS opens category searches in a dialog and keeps exact scans direct', asy
   el('#pos-picker-category').onchange();
   assert.match(results.innerHTML,/Merlot/);
   assert.doesNotMatch(results.innerHTML,/Lager/);
+  const pickerSearch=el('#pos-picker-search');
+  pickerSearch.value='001234';pickerSearch.oninput();
+  flushScan();
+  assert.equal(lagerQuantity(),4,'scanning from the product picker also adds the unit directly');
+  assert.equal(picker.open,false);
+  assert.equal(document.activeElement,search);
 });
 
 test('interface sends commands and reuses request ID after connection failure', async () => {

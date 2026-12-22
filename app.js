@@ -710,7 +710,7 @@ function pointOfSale(){
       <div class="pos-lookup" id="pos-lookup">
         <label for="pos-search">Código de barras, nome ou categoria ${keycap(keys.search)}</label>
         <div class="pos-lookup-controls">
-          <input id="pos-search" type="search" autocomplete="off" aria-keyshortcuts="${keys.search}" placeholder="Escaneie ou digite para buscar">
+          <input id="pos-search" type="search" autocomplete="off" spellcheck="false" aria-keyshortcuts="${keys.search}" placeholder="Escaneie para adicionar ou digite para buscar">
           <button class="secondary" id="pos-browse" type="button" aria-haspopup="dialog" aria-controls="pos-product-picker" aria-keyshortcuts="${keys.browse}">Buscar produtos ${keycap(keys.browse)}</button>
         </div>
         <div class="pos-catalog-panel" id="pos-catalog-panel" hidden>
@@ -807,7 +807,7 @@ function pointOfSale(){
       <button class="icon-button" id="pos-picker-close" type="button" aria-label="Fechar busca de produtos">×</button>
     </div>
     <div class="pos-picker-filters">
-      <label>Buscar produto<input id="pos-picker-search" type="search" autocomplete="off" placeholder="Nome, marca ou código"></label>
+      <label>Buscar produto<input id="pos-picker-search" type="search" autocomplete="off" spellcheck="false" placeholder="Nome, marca ou código"></label>
       <label>Categoria<select id="pos-picker-category"></select></label>
     </div>
     <p id="pos-picker-status" role="status"></p>
@@ -1073,7 +1073,7 @@ function pointOfSale(){
   browse.onclick = categorySuggestion.onclick = openCurrentCategory;
   find('#pos-picker-close').onclick = ()=>picker.close();
   picker.onclose = ()=>{search.focus();search.select?.();};
-  pickerSearch.oninput = pickerCategory.onchange = paintPicker;
+  pickerCategory.onchange = paintPicker;
   function paintCart(){
     const removed=draft.removedItems.map(recoverNoteLine).filter(Boolean);
     cart.innerHTML = items.length || removed.length?`<table><thead><tr><th scope="col">Produto</th><th scope="col">Qtd. ${keycap(keys.quantity)}</th><th scope="col">Preço unit.</th><th scope="col">Subtotal</th><th scope="col">Ação</th></tr></thead>
@@ -1274,20 +1274,86 @@ function pointOfSale(){
     if(!picker.open) search.focus();
     return true;
   }
-  search.oninput = ()=>{
+  function addLookupProduct(product,mode){
+    const added = addProduct(product,mode);
+    if(picker.open){
+      if(added) picker.close();
+      else{
+        pickerFeedback.textContent = feedback.textContent || 'Não foi possível adicionar o produto. Verifique a venda e tente novamente.';
+        feedback.textContent='';
+      }
+    }
+    return added;
+  }
+  function exactBarcode(term){
+    if(!term) return null;
+    const products = activeProducts().filter(product=>normalized(product.code)===term);
+    return products.length===1?products[0]:null;
+  }
+  let barcodeTimer;
+  function cancelBarcode(){
+    if(barcodeTimer===undefined) return;
+    clearTimeout(barcodeTimer);
+    barcodeTimer=undefined;
+  }
+  function addScannedProduct(input,product){
+    if(!addLookupProduct(product,'unit')) input.select?.();
+  }
+  // Readers can send the code without a suffix. Wait for the input to settle,
+  // and never auto-confirm a code that is also a prefix of another product code.
+  function scheduleBarcode(input,event){
+    cancelBarcode();
+    if(event?.isComposing || busy || draft.pending) return false;
+    const term = normalized(input.value.trim());
+    if(!exactBarcode(term) || activeProducts().some(product=>{
+      const code=normalized(product.code);
+      return code!==term && code.startsWith(term);
+    })) return false;
+    barcodeTimer=setTimeout(()=>{
+      barcodeTimer=undefined;
+      if(!input.isConnected || document.activeElement!==input || normalized(input.value.trim())!==term) return;
+      const product=exactBarcode(term);
+      if(product) addScannedProduct(input,product);
+    },250);
+    return true;
+  }
+  search.onblur = pickerSearch.onblur = cancelBarcode;
+  search.oninput = event=>{
+    if(scheduleBarcode(search,event)){
+      searchStatus.textContent='';
+      setLookupOpen(false);
+      return;
+    }
     paintResults();
     setLookupOpen(Boolean(search.value.trim()));
   };
-  search.onkeydown = event=>{
-    if(event.key!=='Enter' || event.isComposing) return;
+  pickerSearch.oninput = event=>{
+    scheduleBarcode(pickerSearch,event);
+    paintPicker();
+  };
+  pickerSearch.onkeydown = event=>{
+    if(event.isComposing || !['Enter','Tab'].includes(event.key)) return;
+    if(event.key==='Tab' && event.shiftKey) return;
+    const product=exactBarcode(normalized(pickerSearch.value.trim()));
+    if(!product) return;
     event.preventDefault();
+    cancelBarcode();
+    addScannedProduct(pickerSearch,product);
+  };
+  search.onkeydown = event=>{
+    if(event.isComposing || !['Enter','Tab'].includes(event.key)) return;
+    if(event.key==='Tab' && event.shiftKey) return;
     const term = normalized(search.value.trim());
+    const product = exactBarcode(term);
+    if(event.key==='Tab' && !product) return;
+    event.preventDefault();
+    cancelBarcode();
     if(!term) return;
+    if(product){addScannedProduct(search,product);return;}
     const found = matches(term);
     const code = found.filter(product=>normalized(product.code)===term);
     const category = matchingCategory(term);
-    if(code.length===1) addProduct(code[0],'unit');
-    else if(category && !code.length) openProductPicker(category);
+    if(category && !code.length) openProductPicker(category);
     else if(found.length===1 && !/^[0-9]+$/.test(term)) addProduct(found[0],'unit');
     else {
       paintResults();
@@ -1302,14 +1368,8 @@ function pointOfSale(){
     const button = event.target.closest('[data-product]');
     if(!button) return;
     const product = activeProducts().find(p=>p.id===button.dataset.product);
-    const added = addProduct(product,button.dataset.mode);
-    if(picker.open){
-      if(added) picker.close();
-      else{
-        pickerFeedback.textContent = feedback.textContent || 'Não foi possível adicionar o produto. Verifique a venda e tente novamente.';
-        feedback.textContent='';
-      }
-    }
+    cancelBarcode();
+    addLookupProduct(product,button.dataset.mode);
   };
   function commitCartQuantity(input){
     const item = items[input.dataset.quantity];
