@@ -12,7 +12,7 @@ test('POS opens category searches in a dialog and keeps exact scans direct', asy
   let timerId = 0;
   const el = selector => {
     if(!elements.has(selector)) elements.set(selector,{
-      value:'',innerHTML:'',textContent:'',dataset:{},isConnected:true,focus(){document.activeElement=this;},select(){},contains(){return false;},
+      value:'',innerHTML:'',textContent:'',dataset:{},attributes:{},isConnected:true,focus(){document.activeElement=this;},select(){},contains(){return false;},matches(){return false;},setAttribute(name,value){this.attributes[name]=value;},
       showModal(){this.open=true;},close(){this.open=false;this.onclose?.();}
     });
     return elements.get(selector);
@@ -112,6 +112,51 @@ test('POS opens category searches in a dialog and keeps exact scans direct', asy
   assert.equal(lagerQuantity(),4,'scanning from the product picker also adds the unit directly');
   assert.equal(picker.open,false);
   assert.equal(document.activeElement,search);
+
+  const scanMode=()=>vm.runInContext('checkoutDraft.scanMode',context);
+  const packQuantity=()=>vm.runInContext("checkoutDraft.items.find(item=>item.id==='lager'&&item.mode==='pack')?.quantity || 0",context);
+  const shortcut=()=>el('#pos-checkout').adegaKeydown({key:'F3',preventDefault(){}});
+  assert.match(el('#content').innerHTML,/aria-label="Modo de leitura" aria-keyshortcuts="F3"/);
+  assert.equal(scanMode(),'unit');
+  shortcut();
+  assert.equal(scanMode(),'pack');
+  assert.equal(el('#pos-scan-pack').attributes['aria-pressed'],'true');
+  assert.equal(el('#pos-scan-unit').attributes['aria-pressed'],'false');
+  assert.equal(document.activeElement,search);
+  search.value='001234';search.oninput();flushScan();
+  assert.equal(packQuantity(),1,'an automatic scan adds a complete package in box mode');
+  assert.equal(lagerQuantity(),4);
+  assert.match(el('#pos-cart').innerHTML,/Caixa · 12 un\./);
+  assert.match(el('#pos-cart').innerHTML,/55,00/);
+  vm.runInContext('pointOfSale()',context);
+  assert.equal(scanMode(),'pack','the selection survives rerendering the current note');
+  assert.match(el('#content').innerHTML,/id="pos-scan-pack" type="button" aria-pressed="true"/);
+  enter('Lager 350 ml');
+  assert.equal(packQuantity(),2,'an unambiguous name search follows the selected mode');
+  search.value='001234';search.oninput();search.onkeydown({key:'Tab',preventDefault(){}});
+  assert.equal(packQuantity(),2,'three boxes and four units would exceed the shared stock');
+  assert.match(el('#pos-feedback').textContent,/Estoque atual: 30 un/);
+  enter('009876');
+  assert.equal(vm.runInContext("checkoutDraft.items.some(item=>item.id==='wine')",context),false,'a product with no pack price must not fall back to unit sales');
+  assert.match(el('#pos-feedback').textContent,/não possui embalagem com preço de venda/);
+  el('#pos-scan-unit').onclick();
+  assert.equal(scanMode(),'unit');
+  assert.equal(el('#pos-scan-unit').attributes['aria-pressed'],'true');
+  enter('009876');
+  assert.match(el('#pos-cart').innerHTML,/Merlot/);
+  shortcut();
+  assert.equal(scanMode(),'pack');
+  el('#pos-browse').onclick();
+  assert.equal(picker.open,true);
+  picker.onkeydown({key:'F3',preventDefault(){}});
+  assert.equal(scanMode(),'unit','the shortcut also switches the scan mode in the product picker');
+  assert.equal(el('#pos-picker-scan-mode').textContent,'Unidade');
+  assert.equal(document.activeElement,pickerSearch);
+  pickerSearch.value='001234';pickerSearch.oninput();flushScan();
+  assert.equal(lagerQuantity(),5);
+  assert.equal(picker.open,false);
+  vm.runInContext('checkoutDraft=emptyCheckoutDraft();pointOfSale()',context);
+  assert.equal(scanMode(),'unit','a new sale defaults to units');
 });
 
 test('interface sends commands and reuses request ID after connection failure', async () => {

@@ -613,6 +613,33 @@ a.pos-panel-action:hover { background: #eaf0f4; }
 .pos-lookup { position: relative; }
 .pos-lookup-controls { display: flex; align-items: stretch; gap: 6px; margin-top: 4px; }
 .pos-lookup-controls > :is(input, button), .pos-total { min-block-size: var(--pos-control-height); }
+#pos-search { flex: 1; }
+.pos-scan-mode {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: 2px;
+  min-block-size: var(--pos-control-height);
+  padding: 2px;
+  border: 1px solid var(--pos-line);
+  border-radius: 3px;
+  background: #fff;
+}
+.pos-scan-mode > button {
+  min-height: 0;
+  padding: 5px 8px;
+  background: transparent;
+  color: #294253;
+  font-size: .875rem;
+  white-space: nowrap;
+  box-shadow: none;
+}
+.pos-scan-mode > button:hover:not(:disabled) { background: #e8eff4; }
+.pos-scan-mode > button[aria-pressed="true"] { background: #186182; color: #fff; }
+.pos-scan-mode > button[aria-pressed="true"]:hover:not(:disabled) { background: #124d6a; }
+#pos-scan-pack[aria-pressed="true"] { background: #8b511d; color: #fff; }
+#pos-scan-pack[aria-pressed="true"]:hover:not(:disabled) { background: #713f16; }
+.pos-scan-mode > .pos-keycap { align-self: center; margin-inline: 3px; }
 #pos-browse { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
 #pos-search:focus, #pos-browse:focus-visible { outline: 2px solid #397d9f; outline-offset: -2px; border-color: #397d9f; }
 .pos-catalog-panel {
@@ -803,6 +830,10 @@ a.pos-panel-action:hover { background: #eaf0f4; }
   .pos-workspace { grid-template-columns: minmax(0, 1fr); }
   .pos-brand { display: flex; padding: 8px 8px 8px 56px; }
   #pos-brand-logo { width: 76px; }
+  .pos-lookup-controls { flex-wrap: wrap; }
+  #pos-search { flex: 1 0 100%; }
+  .pos-scan-mode { flex: 1; }
+  .pos-scan-mode > button { flex: 1; }
   #pos-browse { display: grid; align-content: center; justify-items: center; gap: 2px; padding: 3px 8px; line-height: 1.1; }
   .pos-payment-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pos-payment-fields > :last-child { grid-column: 1 / -1; max-width: 15rem; }

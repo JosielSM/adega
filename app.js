@@ -14,7 +14,7 @@ let checkoutDraft;
 let sessionGeneration=0;
 const checkoutStorageKey = 'adega.checkout.v1';
 const salesNavigationShortcut = 'F8';
-const emptyCheckoutDraft = ()=>({items:[],removedItems:[],party:'',customerId:'',payment:'Pix',tender:'',orderDiscount:0,payments:[],splitTender:null,suspendedId:'',suspendedVersion:null,pending:null});
+const emptyCheckoutDraft = ()=>({items:[],removedItems:[],party:'',customerId:'',payment:'Pix',tender:'',scanMode:'unit',orderDiscount:0,payments:[],splitTender:null,suspendedId:'',suspendedVersion:null,pending:null});
 const hasCheckoutDraft = draft=>Boolean(draft && (draft.items.length || draft.removedItems?.length || draft.suspendedId || draft.pending));
 const noteLine = item=>({id:item.id,mode:item.mode,quantity:item.quantity,price:item.price,name:item.name,packLabel:item.label,...(item.mode==='pack'?{packSize:item.packSize}:{}),...(item.discount?{discount:item.discount}:{})});
 const cents = value=>Math.round(Number(value ?? 0)*100);
@@ -649,9 +649,10 @@ function pointOfSale(){
   const accountId = db.accountId;
   const recovered = checkoutDraft?null:loadCheckoutDraft();
   const draft = checkoutDraft ??= recovered || emptyCheckoutDraft();
+  draft.scanMode = draft.scanMode==='pack'?'pack':'unit';
   const showRecoveryNotice = Boolean(recovered && !draft.pending);
   const keys = {
-    help:'F1', search:'F2', browse:'Shift+F2', quantity:'F4', discount:'Shift+F4',
+    help:'F1', search:'F2', browse:'Shift+F2', scanMode:'F3', quantity:'F4', discount:'Shift+F4',
     customers:salesNavigationShortcut, save:'Shift+F8', finish:'F9', shift:'Shift+F9'
   };
   const keycap = (key,decorative=true)=>`<kbd class="pos-keycap"${decorative?' aria-hidden="true"':''}>${key.replace('+',' + ')}</kbd>`;
@@ -659,6 +660,7 @@ function pointOfSale(){
     [keys.help,'Consultar atalhos', 'Shift+F1'],
     [keys.search,'Voltar ao campo de código de barras ou busca'],
     [keys.browse,'Abrir a busca de produtos'],
+    [keys.scanMode,'Alternar leitura por unidade ou caixa/fardo'],
     [keys.quantity,'Editar quantidade do último item'],
     [keys.discount,'Abrir descontos da venda'],
     [keys.customers,'Abrir Clientes ou voltar para Vendas'],
@@ -711,6 +713,11 @@ function pointOfSale(){
         <label for="pos-search">Código de barras, nome ou categoria ${keycap(keys.search)}</label>
         <div class="pos-lookup-controls">
           <input id="pos-search" type="search" autocomplete="off" spellcheck="false" aria-keyshortcuts="${keys.search}" placeholder="Escaneie para adicionar ou digite para buscar">
+          <div class="pos-scan-mode" role="group" aria-label="Modo de leitura" aria-keyshortcuts="${keys.scanMode}">
+            <button id="pos-scan-unit" type="button" aria-pressed="${draft.scanMode==='unit'}">Unidade</button>
+            <button id="pos-scan-pack" type="button" aria-pressed="${draft.scanMode==='pack'}">Caixa / fardo</button>
+            ${keycap(keys.scanMode)}
+          </div>
           <button class="secondary" id="pos-browse" type="button" aria-haspopup="dialog" aria-controls="pos-product-picker" aria-keyshortcuts="${keys.browse}">Buscar produtos ${keycap(keys.browse)}</button>
         </div>
         <div class="pos-catalog-panel" id="pos-catalog-panel" hidden>
@@ -807,7 +814,7 @@ function pointOfSale(){
       <button class="icon-button" id="pos-picker-close" type="button" aria-label="Fechar busca de produtos">×</button>
     </div>
     <div class="pos-picker-filters">
-      <label>Buscar produto<input id="pos-picker-search" type="search" autocomplete="off" spellcheck="false" placeholder="Nome, marca ou código"></label>
+      <label>Buscar produto · <span id="pos-picker-scan-mode">${draft.scanMode==='pack'?'Caixa / fardo':'Unidade'}</span> ${keycap(keys.scanMode)}<input id="pos-picker-search" type="search" autocomplete="off" spellcheck="false" placeholder="Nome, marca ou código"></label>
       <label>Categoria<select id="pos-picker-category"></select></label>
     </div>
     <p id="pos-picker-status" role="status"></p>
@@ -817,6 +824,8 @@ function pointOfSale(){
 
   const find = selector=>document.querySelector(selector);
   const search = find('#pos-search');
+  const scanUnit = find('#pos-scan-unit');
+  const scanPack = find('#pos-scan-pack');
   const form = find('#pos-checkout');
   const shortcutsButton = find('#pos-shortcuts-open');
   const shortcutsDialog = find('#pos-shortcuts');
@@ -966,6 +975,25 @@ function pointOfSale(){
     focused.reportValidity();
     return false;
   };
+  function selectScanMode(mode){
+    if(busy || draft.pending || !commitFocusedQuantity()) return;
+    cancelBarcode();
+    draft.scanMode=mode;
+    scanUnit.setAttribute('aria-pressed',String(mode==='unit'));
+    scanPack.setAttribute('aria-pressed',String(mode==='pack'));
+    find('#pos-picker-scan-mode').textContent=mode==='pack'?'Caixa / fardo':'Unidade';
+    storeDraft();
+    if(picker.open){pickerSearch.focus();pickerSearch.select?.();}
+    else focusSearch();
+  }
+  const toggleScanMode = ()=>selectScanMode(draft.scanMode==='pack'?'unit':'pack');
+  scanUnit.onclick = ()=>selectScanMode('unit');
+  scanPack.onclick = ()=>selectScanMode('pack');
+  picker.onkeydown = event=>{
+    if(event.key!==keys.scanMode || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    if(!event.repeat) toggleScanMode();
+  };
   customersLink.onclick = event=>{
     if(!commitFocusedQuantity()) event.preventDefault();
   };
@@ -977,6 +1005,7 @@ function pointOfSale(){
     [keys.search,focusSearch],
     ['Escape',focusSearch],
     [keys.browse,()=>browse.click()],
+    [keys.scanMode,toggleScanMode],
     [keys.quantity,()=>{
       if(!draft.pending) [...cart.querySelectorAll('[data-quantity]')].at(-1)?.focus();
     }],
@@ -1097,6 +1126,7 @@ function pointOfSale(){
     find('#pos-subtotal').textContent = money(subtotal/100);
     find('#pos-discount-total').textContent = '−'+money(discount/100);
     const discountButton=find('#pos-discount');
+    scanUnit.disabled=scanPack.disabled=busy || Boolean(draft.pending);
     discountButton.hidden = !items.length;
     discountButton.disabled = busy || Boolean(draft.pending);
     const cashPayment=draft.payment==='Dinheiro';
@@ -1255,6 +1285,10 @@ function pointOfSale(){
   function addProduct(product,mode){
     if(!product || busy || draft.pending) return false;
     feedback.textContent = '';
+    if(mode==='pack' && (!Number.isSafeInteger(Number(product.pack_size)) || Number(product.pack_size)<2 || !(Number(product.pack_price)>0))){
+      feedback.textContent=`${product.name} não possui embalagem com preço de venda cadastrado. Selecione Unidade (F3).`;
+      return false;
+    }
     let item = items.find(line=>line.id===product.id && line.mode===mode);
     const existing = Boolean(item);
     const price = Number(mode==='pack'?product.pack_price:product.price);
@@ -1297,7 +1331,7 @@ function pointOfSale(){
     barcodeTimer=undefined;
   }
   function addScannedProduct(input,product){
-    if(!addLookupProduct(product,'unit')) input.select?.();
+    if(!addLookupProduct(product,draft.scanMode)) input.select?.();
   }
   // Readers can send the code without a suffix. Wait for the input to settle,
   // and never auto-confirm a code that is also a prefix of another product code.
@@ -1354,7 +1388,7 @@ function pointOfSale(){
     const code = found.filter(product=>normalized(product.code)===term);
     const category = matchingCategory(term);
     if(category && !code.length) openProductPicker(category);
-    else if(found.length===1 && !/^[0-9]+$/.test(term)) addProduct(found[0],'unit');
+    else if(found.length===1 && !/^[0-9]+$/.test(term)) addScannedProduct(search,found[0]);
     else {
       paintResults();
       setLookupOpen(true);
