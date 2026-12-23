@@ -288,6 +288,11 @@ test('interface sends commands and reuses request ID after connection failure', 
   vm.runInContext("showReceipt({name:'Bebida',payment:'Dinheiro',quantity:2,price:8,date:new Date()},{tender:50})",context);
   assert.match(el('#receipt-details').innerHTML,/Documento não fiscal/);
   assert.match(el('#receipt-details').innerHTML,/Cliente não identificado/);
+  vm.runInContext("showReceipt({name:'Bebida',party:'Ana',customerAddress:{neighborhood:'Centro',street:'Rua <Sul>',street_number:'15A'},payment:'Pix',quantity:1,price:8,date:new Date()},{copy:true})",context);
+  assert.match(el('#receipt-details').innerHTML,/Bairro<\/dt><dd>Centro/);
+  assert.match(el('#receipt-details').innerHTML,/Rua<\/dt><dd>Rua &lt;Sul&gt;/);
+  assert.match(el('#receipt-details').innerHTML,/Número<\/dt><dd>15A/);
+  vm.runInContext("showReceipt({name:'Bebida',payment:'Dinheiro',quantity:2,price:8,date:new Date()},{tender:50})",context);
   assert.match(el('#receipt-details').innerHTML,/Dinheiro recebido<\/dt><dd>R\$\s50,00/);
   assert.match(el('#receipt-details').innerHTML,/Troco a devolver<\/dt><dd>R\$\s34,00/);
   vm.runInContext("pointOfSale()",context);

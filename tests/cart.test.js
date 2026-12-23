@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {orderMessage,reconcileCart,cartCapacity,setCartQuantity} from '../cart.js';
+import {orderMessage,reconcileCart,cartCapacity,setCartQuantity,normalizeDeliveryAddress} from '../cart.js';
 test('WhatsApp draft includes only products, quantities, values and total',()=>{
  const text=orderMessage([{name:'Bebida A',brand:'Marca',price:10.10,quantity:3},{name:'Bebida B',price:5.50,quantity:2}]);
  assert.match(text,/3 × Bebida A/);assert.match(text,/Total a pagar:.*41,30/);
@@ -26,6 +26,11 @@ test('delivery address is included in WhatsApp draft with line breaks',()=>{
  const text=orderMessage([{name:'Skol',price:15,quantity:2}],' Rua A, 123\nCentro, Manaus - AM\nCasa 2 ');
  assert.match(text,/Total a pagar:.*30,00/);
  assert.match(text,/\*Endereço de entrega\*\nRua A, 123\nCentro, Manaus - AM\nCasa 2$/);
+});
+
+test('saved delivery addresses contain only the three valid, trimmed fields',()=>{
+ assert.deepEqual(normalizeDeliveryAddress({neighborhood:' Centro ',street:' Rua A ',number:' S/N ',extra:'ignored'}),{neighborhood:'Centro',street:'Rua A',number:'S/N'});
+ for(const address of [null,{neighborhood:'Centro',street:'Rua A',number:''},{neighborhood:'Centro',street:'Rua A',number:123},{neighborhood:'Centro',street:'Rua A',number:'1'.repeat(21)}])assert.equal(normalizeDeliveryAddress(address),null);
 });
 
 test('typed quantities can exceed 99 and share the available stock across units and packages',()=>{

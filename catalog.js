@@ -1,9 +1,28 @@
-import {orderMessage,reconcileCart,catalogVariants,cartCapacity,setCartQuantity,sameCatalogOffer} from './cart.js';
+import {orderMessage,reconcileCart,catalogVariants,cartCapacity,setCartQuantity,sameCatalogOffer,normalizeDeliveryAddress} from './cart.js';
 let products=[],storeName='',whatsapp='',available=false;
 const cart=new Map();
 const status=document.querySelector('#catalog-status'),retry=document.querySelector('#catalog-retry');
 const search=document.querySelector('#catalog-search'),category=document.querySelector('#catalog-category');
 const dialog=document.querySelector('#cart-dialog'),feedback=document.querySelector('#cart-feedback');
+const addressFields=['delivery-neighborhood','delivery-street','delivery-number'].map(id=>document.getElementById(id));
+const rememberAddress=document.querySelector('#remember-address'),savedAddressStatus=document.querySelector('#saved-address-status');
+const storeSlug=new URLSearchParams(location.search).get('loja');
+const addressKey=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(storeSlug || '')?'adega.delivery-address.'+storeSlug.toLowerCase():null;
+function rememberDeliveryAddress(){
+ if(!addressKey || !rememberAddress || !savedAddressStatus) return;
+ try{
+  const address=rememberAddress.checked?normalizeDeliveryAddress(Object.fromEntries(addressFields.map(input=>[input.name,input.value]))):null;
+  if(address){localStorage.setItem(addressKey,JSON.stringify(address));savedAddressStatus.textContent='Endereço salvo neste dispositivo.';}
+  else{localStorage.removeItem(addressKey);savedAddressStatus.textContent=rememberAddress.checked?'Complete os três campos para salvar o endereço.':'';}
+ }catch{savedAddressStatus.textContent='Não foi possível salvar o endereço neste dispositivo.';}
+}
+if(addressKey && rememberAddress && savedAddressStatus){
+ try{
+  const saved=normalizeDeliveryAddress(JSON.parse(localStorage.getItem(addressKey)||'null'));
+  if(saved){addressFields.forEach(input=>{input.value=saved[input.name];});rememberAddress.checked=true;savedAddressStatus.textContent='Endereço salvo neste dispositivo.';}
+ }catch{ /* The order remains available when browser storage is blocked. */ }
+}
+if(rememberAddress) rememberAddress.onchange=rememberDeliveryAddress;
 const money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n);
 const cashInput=document.querySelector('#cash-tender'),cashExact=document.querySelector('#cash-exact'),paymentInput=document.querySelector('#delivery-payment');
 let cashCents=null,checkingOrder=false,cartSession=0;
@@ -127,8 +146,8 @@ dialog.addEventListener('close',()=>{cartSession++;});
 document.querySelector('#close-cart').onclick=()=>dialog.close();
 document.querySelector('#checkout').onclick=async event=>{
  if(checkingOrder) return;
- const addressFields=['delivery-neighborhood','delivery-street','delivery-number'].map(id=>document.getElementById(id));
  for(const input of addressFields){input.setCustomValidity(input.value.trim()?'':'Preencha este campo do endereço.');if(!input.reportValidity()){feedback.textContent='Preencha bairro, rua e número antes de continuar.';input.focus();return;}}
+ if(rememberAddress?.checked) rememberDeliveryAddress();
  const addressText=()=>`Bairro: ${addressFields[0].value.trim()}\nRua: ${addressFields[1].value.trim()}\nNúmero: ${addressFields[2].value.trim()}`;
  const address=addressText();
  const payment=document.querySelector('#delivery-payment');
@@ -160,5 +179,8 @@ document.querySelector('#checkout').onclick=async event=>{
  location.assign('https://wa.me/'+checked.whatsapp+'?text='+encodeURIComponent(text));
  }catch{feedback.textContent='Não foi possível confirmar o estoque. Reconecte e tente novamente.';}finally{checkingOrder=false;button.textContent='Finalizar pelo WhatsApp';renderCart();}
 };
-document.querySelectorAll('.delivery-fields input').forEach(input=>input.oninput=()=>input.setCustomValidity(''));
+addressFields.forEach(input=>{
+ input.oninput=()=>input.setCustomValidity('');
+ input.onchange=()=>{if(rememberAddress?.checked) rememberDeliveryAddress();};
+});
 setInterval(()=>{if(!document.hidden&&!dialog.open&&!quantityDialog.open)load();},30000);window.addEventListener('online',load);load();

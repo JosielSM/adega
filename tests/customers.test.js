@@ -9,7 +9,7 @@ test('Clientes routes to editable notes, shows active totals, and keeps receivab
   const state = {
     products: [], movements: [],
     customers: [
-      {id:'registered',name:'Ana <Silva>',phone:'(11) 1111-1111'},
+      {id:'registered',name:'Ana <Silva>',phone:'(11) 1111-1111',neighborhood:'Centro',street:'Rua <A>',street_number:'12'},
       {id:'second',name:'Álvaro Costa',phone:'+55 (92) 99212-3456'}
     ],
     suspended: [
@@ -64,6 +64,7 @@ test('Clientes routes to editable notes, shows active totals, and keeps receivab
   const directoryResults = node('#customer-directory-results');
   const directorySearch = node('#customer-directory-search');
   assert.match(directoryResults.innerHTML, /Ana &lt;Silva&gt;/);
+  assert.match(directoryResults.innerHTML,/Bairro: Centro · Rua: Rua &lt;A&gt; · Número: 12/);
   assert.match(directoryResults.innerHTML, /Álvaro Costa/);
   const results = node('#customer-note-results');
   assert.match(results.innerHTML, /João &lt;Pereira&gt;.*13,50/);
@@ -98,13 +99,16 @@ test('Clientes routes to editable notes, shows active totals, and keeps receivab
   customerAction('edit');
   assert.equal(node('#modal-title').textContent,'Editar cliente');
   assert.match(node('#modal-fields').innerHTML,/value="Ana &lt;Silva&gt;"/);
+  assert.match(node('#modal-fields').innerHTML,/name="neighborhood"[^>]*value="Centro"/);
+  assert.match(node('#modal-fields').innerHTML,/name="street"[^>]*value="Rua &lt;A&gt;"/);
+  assert.match(node('#modal-fields').innerHTML,/name="street_number"[^>]*value="12"/);
   const form=node('#modal-form');
-  form.elements={name:{value:'  Ana Silva  '},phone:{value:' 11912345678 '}};
+  form.elements={name:{value:'  Ana Silva  '},phone:{value:' 11912345678 '},neighborhood:{value:' Centro '},street:{value:' Rua B '},street_number:{value:' 15A '}};
   form.onsubmit({preventDefault(){}});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(directorySearch.value,'Ana');
   assert.equal(JSON.stringify(context.customerCommands[0]),JSON.stringify({
-    action:'customer_save',payload:{name:'Ana Silva',phone:'11912345678',id:'registered'}
+    action:'customer_save',payload:{name:'Ana Silva',phone:'11912345678',neighborhood:'Centro',street:'Rua B',street_number:'15A',id:'registered'}
   }));
   customerAction('delete');
   assert.equal(node('#modal-title').textContent,'Excluir cliente');

@@ -1065,6 +1065,14 @@ body:has(.reports-page) #install-app { position: static; margin: 0 24px 16px; bo
 }
 .customer-directory-details { min-width: 0; overflow-wrap: anywhere; }
 .customer-directory-details > small { display: block; margin-top: 3px; color: #536b7a; }
+.customer-address-form { min-width: 0; margin: 0; padding: 12px; border: 1px solid #d8e0e6; border-radius: 3px; }
+.customer-address-form legend { padding: 0 6px; font-weight: 600; color: #294253; }
+.customer-address-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 7.5rem); gap: 12px; }
+.customer-address-fields label { min-width: 0; margin: 0; }
+.customer-address-fields label:first-child { grid-column: 1 / -1; }
+@media (max-width: 400px) {
+  .customer-address-fields { grid-template-columns: minmax(0, 1fr); }
+}
 .customer-directory-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .customer-directory-actions > button { min-height: 34px; padding: 5px 7px; font-size: .8125rem; }
 .customer-directory-actions > .danger { border: 1px solid #d5a09a; background: #fff1ee; color: #922e2c; }

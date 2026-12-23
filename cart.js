@@ -1,3 +1,8 @@
+export function normalizeDeliveryAddress(address){
+  const fields=[['neighborhood',100],['street',150],['number',20]];
+  if(!address || fields.some(([key,max])=>typeof address[key]!=='string' || !address[key].trim() || address[key].trim().length>max)) return null;
+  return Object.fromEntries(fields.map(([key])=>[key,address[key].trim()]));
+}
 export function orderMessage(items,address='',payment='',cashTender=undefined) {
   const money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n);
   const total=items.reduce((sum,item)=>sum+Math.round(item.price*100)*item.quantity,0)/100;

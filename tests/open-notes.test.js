@@ -40,8 +40,9 @@ test('open notes preserve their identity and withdrawn lines without affecting s
     let state=await command('create_product',{name:'Água',brand:'',code:'',category:'Águas',cost:2,price:5,stock:20,min:0});
     const active={id:state.products[0].id,mode:'unit',quantity:1,price:5,packSize:1,name:'Água',packLabel:'Unidade'};
     const removed={...active,quantity:2};
+    const address={neighborhood:'Centro',street:'Rua das Flores',street_number:'123'};
     state=(await db.query('select public.adega_customer_save($1::jsonb,$2) as state',[
-      JSON.stringify({name:'Ana da Silva'}),randomUUID()])).rows[0].state;
+      JSON.stringify({name:'Ana da Silva',...address}),randomUUID()])).rows[0].state;
     const customerId=state.customers[0].id;
     await assert.rejects(save({party:' ',items:[active]}),/nome do cliente/);
     await assert.rejects(save({party:'Ana',items:[],removedItems:[]}),/ao menos um produto/);
@@ -96,6 +97,7 @@ test('open notes preserve their identity and withdrawn lines without affecting s
     assert.equal(registered.length,1);
     assert.equal(registered[0].quantity,1);
     assert.equal(registered[0].customerId,customerId);
+    assert.deepEqual(registered[0].customerAddress,address);
     assert.equal((await checkout(finalized,saleId)).products[0].stock,19);
     await assert.rejects(checkout(finalized),/Nota em aberto não encontrada/);
 
@@ -170,13 +172,20 @@ test('open notes preserve their identity and withdrawn lines without affecting s
 
     const updateId=randomUUID(),change={id:customerId,name:'  Ana Atualizada  ',phone:'  92999999999  '};
     state=await saveCustomer(change,updateId);
-    assert.deepEqual(state.customers.find(customer=>customer.id===customerId),{id:customerId,name:'Ana Atualizada',phone:'92999999999'});
+    assert.deepEqual(state.customers.find(customer=>customer.id===customerId),{id:customerId,name:'Ana Atualizada',phone:'92999999999',...address});
     assert.deepEqual((await saveCustomer(change,updateId)).customers,state.customers);
     await assert.rejects(saveCustomer({...change,name:'Outra alteração'},updateId),/Identificador de operação já utilizado/);
     await assert.rejects(saveCustomer({...change,name:'  '}),/nome de cliente/);
     await assert.rejects(saveCustomer({...change,phone:'9'.repeat(31)}),/telefone/);
+    await assert.rejects(saveCustomer({...change,street:42}),/bairro, a rua e o número/);
+    await assert.rejects(saveCustomer({...change,street_number:'1'.repeat(21)}),/bairro, a rua e o número/);
+    const updatedAddress={neighborhood:'São Jorge',street:'Rua Nova',street_number:'S/N'};
+    state=await saveCustomer({...change,...updatedAddress});
+    assert.deepEqual(state.customers.find(customer=>customer.id===customerId),{id:customerId,name:'Ana Atualizada',phone:'92999999999',...updatedAddress});
     assert.equal(state.suspended.find(row=>row.id===linkedNoteId).payload.party,'Ana da Silva');
     assert.equal(state.movements.find(row=>row.saleId===linkedSaleId).party,'Ana da Silva');
+    assert.deepEqual(state.movements.find(row=>row.saleId===linkedSaleId).customerAddress,address);
+    assert.equal(state.movements.find(row=>row.saleId===otherSaleId).customerAddress,null);
 
     await useAccount(other);
     await assert.rejects(saveCustomer(change),/Cliente não encontrado/);
@@ -193,6 +202,7 @@ test('open notes preserve their identity and withdrawn lines without affecting s
     assert.equal(state.movements.find(row=>row.saleId===otherSaleId).customerId,otherCustomer.id);
     assert.deepEqual((await db.query('select customer_id,historical_customer_id from public.adega_movements where sale_id=$1',[linkedSaleId])).rows[0],
       {customer_id:null,historical_customer_id:customerId});
+    assert.deepEqual(state.movements.find(row=>row.saleId===linkedSaleId).customerAddress,address);
     assert.equal(state.payments.find(row=>row.sale_id===linkedSaleId).amount,2);
     assert.deepEqual((await deleteCustomer(customerId,deleteId)).customers,[otherCustomer]);
     await assert.rejects(deleteCustomer(otherCustomer.id,deleteId),/Identificador de operação já utilizado/);

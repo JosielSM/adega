@@ -320,6 +320,10 @@ function cashChangeCents(tender,totalCents){
 function receiptRows(rows){
   return rows.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('');
 }
+function customerAddressRows(address){
+  return [['Bairro',address?.neighborhood],['Rua',address?.street],['Número',address?.street_number]]
+    .filter(([,value])=>typeof value==='string' && value.trim());
+}
 function receiptItems(lines){
   return lines.map(line=>{
     const quantity = line.packCount || line.quantity;
@@ -370,7 +374,7 @@ function showReceipt(sale,{tender,copy=false}={}){
     </div>
     <dl class="receipt-rows receipt-meta">
       ${reference?`<div><dt>Venda</dt><dd title="${esc(reference)}">#${esc(reference.slice(0,8).toUpperCase())}</dd></div>`:''}
-      ${receiptRows([['Data e hora',date(sale.date)],['Cliente',customerName]])}
+      ${receiptRows([['Data e hora',date(sale.date)],['Cliente',customerName],...customerAddressRows(sale.customerAddress)])}
     </dl>
     <h3 class="receipt-section-title">Itens da compra</h3>
     <ul class="receipt-items">${receiptItems(lines)}</ul>
@@ -449,6 +453,7 @@ function customers(){
         <div class="customer-directory-details">
           <strong>${esc(customer.name)}</strong>
           ${customer.phone?`<small>${esc(customer.phone)}</small>`:''}
+          ${customerAddressRows(customer).length?`<small>${customerAddressRows(customer).map(([label,value])=>esc(label+': '+value)).join(' · ')}</small>`:''}
         </div>
         <div class="customer-directory-actions">
           <button class="secondary small" type="button" data-customer-id="${esc(customer.id)}" data-customer-action="edit" aria-label="Editar cliente ${esc(customer.name)}">Editar</button>
@@ -502,13 +507,23 @@ function customerModal(customer){
   const body = `<div class="form-grid">
     ${field('Nome','name',customer?.name ?? '','text','required maxlength="150" autofocus')}
     ${field('Telefone (opcional)','phone',customer?.phone ?? '','tel','maxlength="30"')}
+    <fieldset class="customer-address-form wide">
+      <legend>Endereço (opcional)</legend>
+      <div class="customer-address-fields">
+        ${field('Bairro','neighborhood',customer?.neighborhood ?? '','text','maxlength="100" autocomplete="address-level3"')}
+        ${field('Rua','street',customer?.street ?? '','text','maxlength="150" autocomplete="address-line1"')}
+        ${field('Número','street_number',customer?.street_number ?? '','text','maxlength="20"')}
+      </div>
+    </fieldset>
   </div>`;
   counterModal(customer?'Editar cliente':'Cadastrar cliente',body,customer?'Salvar alterações':'Cadastrar cliente',async(form,modal)=>{
     const error = document.querySelector('#form-error');
     error.textContent = '';
     const name = form.elements.name.value.trim();
     if(!name){error.textContent='Informe o nome do cliente.';form.elements.name.focus();return;}
-    const payload = {name,phone:form.elements.phone.value.trim(),...(customer?{id:customer.id}:{})};
+    const payload = {name,phone:form.elements.phone.value.trim(),
+      neighborhood:form.elements.neighborhood.value.trim(),street:form.elements.street.value.trim(),
+      street_number:form.elements.street_number.value.trim(),...(customer?{id:customer.id}:{})};
     if(await saveCommand('customer_save',payload,form)){
       modal.close();
       render();
